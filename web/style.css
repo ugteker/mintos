@@ -377,3 +377,6 @@ html, body { position: fixed; inset: 0; width: 100%; overflow: hidden; overscrol
 .cat-opt small { display: block; opacity: .65; }
 
 .diag { white-space: pre-wrap; font-size: 13px; padding: 10px 12px; border-radius: 10px; background: rgba(128,128,128,.15); margin: 8px 0; }
+.wz-step { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; padding: 12px; margin: 6px 0; border: 1px solid rgba(128,128,128,.3); border-radius: 12px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.wz-step .wz-ic { font-size: 20px; }
+.wz-step small { display: block; opacity: .65; word-break: break-all; }

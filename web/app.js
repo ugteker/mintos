@@ -161,6 +161,7 @@ function addEl(m) {
   live ? list.insertBefore(e, live) : list.append(e);
 }
 function refreshEmpty() {
+  renderQuick();
   $("#empty").hidden = S.room || S.msgs.length > 0 || S.busy;
 }
 function nearBottom() { return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 140; }
@@ -298,6 +299,7 @@ async function openConv(id, cat) {
 }
 const curConv = () => S.convs.find((c) => c.id === S.cur);
 function updateTitle() {
+  renderQuick();
   $("#btn-quick").hidden = !!S.room;
   if (S.room) { const n = R.info?.title ?? ""; $("#title-text").textContent = n; document.title = `${n} – mintos`; return; }
   const c = curConv();
@@ -829,6 +831,32 @@ $("#token-form").addEventListener("submit", async (e) => {
   $("#token").value = "";
   boot();
 });
+const MAIL_Q = "Fasse meine wichtigen Mails der letzten Tage zusammen: Suche die ungelesenen und neueren Mails im Posteingang (search_mails, bei Bedarf read_mail), lasse Werbung und Newsletter weg und nenne je wichtiger Mail Absender, Betreff und in einem Satz den Inhalt. Biete danach bei Mails, die eine Antwort brauchen, einen Antwortentwurf an; gesendet wird nur nach meiner Freigabe.";
+const QUICK = {
+  allgemein: [["Menü"], ["Was steht heute an?"], ["Wie ist der Serverstatus?"], ["MAIL"]],
+  code: [["Hilf mir, einen Fehler zu finden"], ["Schreibe ein kleines Skript für …"], ["Erkläre mir diesen Code"], ["Reviewe meinen Code"]],
+  wissen: [["Hilf mir, eine Gliederung zu erstellen"], ["Recherchiere Literatur zu …"], ["Wie zitiere ich richtig?"], ["Überarbeite meinen Text wissenschaftlich"]],
+  geist: [["Hilf mir bei einer Argumentation"], ["Erkläre mir einen Text oder Begriff"], ["Gib mir Feedback zu meinem Essay"], ["Vergleiche zwei Positionen"]],
+  buero: [["Schreibe einen Brief"], ["Formuliere eine Mail"], ["Erstelle ein Dokument"], ["MAIL"]],
+  haus: [["Wie ist der Serverstatus?"], ["Wie hoch ist der Stromverbrauch heute?"], ["Wie läuft die Wärmepumpe?"], ["Was zeigt Home Assistant gerade?"]],
+  recherche: [["Recherchiere im Web zu …"], ["Vergleiche … und …"], ["Was gibt es Neues zu …?"], ["Fasse diese Webseite zusammen: "]],
+  lernen: [["Erkläre mir … einfach"], ["Frage mich Vokabeln/Wissen ab"], ["Gib mir Übungsaufgaben zu …"], ["Zeige mir ein Beispiel"]],
+};
+function renderQuick() {
+  const q = $("#quick"); if (!q) return;
+  const cat = S.convs?.find((c) => c.id === S.cur)?.cat ?? S.newCat ?? "allgemein";
+  const key = cat + "|" + !!S.me?.mail;
+  if (q.dataset.key === key) return;
+  q.dataset.key = key; q.innerHTML = "";
+  for (const [t, m] of QUICK[cat] ?? QUICK.allgemein) {
+    if (t === "MAIL") { if (!S.me?.mail) continue; }
+    const label = t === "MAIL" ? "📧 Wichtige Mails" : t;
+    const msg = t === "MAIL" ? MAIL_Q : m ?? t;
+    const b = el("button", "chip", esc(label)); b.type = "button";
+    b.onclick = () => { if (/(…|: )$|…/.test(msg)) { const inp = $("#input"); if (inp) { inp.value = msg.replace(/…\s*$/, ""); inp.focus(); inp.dispatchEvent(new Event("input")); } } else send(msg); };
+    q.append(b);
+  }
+}
 async function start() {
   const m = location.hash.match(/pair=([\w-]+)/);
   if (m) {
@@ -846,11 +874,6 @@ async function start() {
   if (hc) { S.cur = hc[1]; history.replaceState(null, "", location.pathname); } else S.cur = localStorage.getItem("mw-cur");
   $("#attach").hidden = !S.me.full;
   applyPrefs();
-  const q = $("#quick");
-  const MAIL_Q = "Fasse meine wichtigen Mails der letzten Tage zusammen: Suche die ungelesenen und neueren Mails im Posteingang (search_mails, bei Bedarf read_mail), lasse Werbung und Newsletter weg und nenne je wichtiger Mail Absender, Betreff und in einem Satz den Inhalt. Biete danach bei Mails, die eine Antwort brauchen, einen Antwortentwurf an; gesendet wird nur nach meiner Freigabe.";
-  for (const [t, m] of [["Menü"], ["Wie ist der Serverstatus?"], ["Was steht heute an?"], ...(S.me.mail ? [["📧 Wichtige Mails", MAIL_Q]] : [])]) {
-    const b = el("button", "chip", esc(t)); b.type = "button"; b.onclick = () => send(m ?? t); q.append(b);
-  }
   connect();
   refreshPush();
   if (standalone) autoPush(); else installHint();

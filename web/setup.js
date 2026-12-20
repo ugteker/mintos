@@ -106,9 +106,25 @@ function wzMail() {
   const st = WZ.state;
   const body = el("div");
   body.append(wzHelpBox("mail"));
-  if (st.mail) body.append(el("div", "wz-ok", `✓ Verbunden: ${esc(st.mail.user)}`));
+  const list = st.mails ?? [];
+  for (const m of list) {
+    const row = el("button", "wz-step", `<span class="wz-ic">${m.on ? "✓" : "⚠️"}</span><span><b>${esc(m.label)}</b><small>${m.on ? esc(m.login) + " · " + esc(m.imap_host) : "Passwort fehlt – antippen zum Einrichten"}</small></span>`);
+    row.type = "button";
+    row.onclick = () => wzMailForm(m);
+    body.append(row);
+  }
+  const foot = el("div", "wz-stack");
+  if (list.length < 6) foot.append(wzBtn(list.length ? "＋ Weiteres Konto" : "＋ Konto einrichten", () => wzMailForm(null)));
+  foot.append(wzBtn(list.length ? "Fertig" : "Überspringen", wzBack, "ghost"));
+  wzShell("📧 E-Mail", wzBack, body, foot);
+}
+
+function wzMailForm(acc) {
+  const st = WZ.state;
+  const body = el("div");
+  body.append(wzHelpBox("mail"));
   const seg = el("div", "wz-providers");
-  let prov = "gmail";
+  let prov = acc ? "other" : "gmail";
   const hint = el("div", "wz-hint");
   const custom = el("div");
   const draw = () => {
@@ -117,17 +133,29 @@ function wzMail() {
     custom.hidden = !st.providers[prov].custom;
   };
   for (const [k, v] of Object.entries(st.providers)) { const b = el("button", "", esc(v.name)); b.type = "button"; b.dataset.k = k; b.onclick = () => { prov = k; draw(); }; seg.append(b); }
-  custom.append(wzField("IMAP-Server", "wz-imap", { ph: "imap.beispiel.de" }), wzField("SMTP-Server", "wz-smtp", { ph: "smtp.beispiel.de" }));
-  body.append(seg, hint, wzField("E-Mail-Adresse", "wz-user", { type: "email", ph: "name@beispiel.de" }), wzField("App-Passwort", "wz-pw", { type: "password", note: "Wird nur geprüft und gespeichert, nie angezeigt." }), custom);
+  custom.append(
+    wzField("IMAP-Server (SSL, Port 993)", "wz-imap", { ph: "imap.beispiel.de" }),
+    wzField("SMTP-Server (SSL, Port 465)", "wz-smtp", { ph: "smtp.beispiel.de" }),
+    wzField("Absenderadresse (nur nötig, wenn der Benutzername keine E-Mail-Adresse ist)", "wz-from", { type: "email", ph: "name@beispiel.de" }),
+  );
+  body.append(
+    wzField("Bezeichnung", "wz-label", { ph: "z. B. Uni, Schule, Privat" }),
+    seg, hint,
+    wzField("Benutzername bzw. E-Mail-Adresse", "wz-user", { ph: "name@beispiel.de" }),
+    wzField(acc?.on ? "Passwort (leer lassen = unverändert)" : "Passwort / App-Passwort", "wz-pw", { type: "password", note: "Wird nur geprüft und gespeichert, nie angezeigt." }),
+    custom,
+  );
   draw();
+  const set = (id, v) => { const f = document.getElementById(id); if (f && v != null) f.value = v; };
+  if (acc) { set("wz-label", acc.label); set("wz-user", acc.login); set("wz-imap", acc.imap_host); set("wz-smtp", acc.smtp_host); set("wz-from", acc.from_addr); }
   const save = wzBtn("Testen & speichern", async () => {
-    const j = await wzSave("/api/setup/mail", { provider: prov, user: wzVal("wz-user"), password: wzVal("wz-pw"), imap: wzVal("wz-imap"), smtp: wzVal("wz-smtp") }, save, "Postfach verbunden");
-    if (j) wzHub();
+    const j = await wzSave("/api/setup/mail", { id: acc?.id, label: wzVal("wz-label"), provider: prov, user: wzVal("wz-user"), password: wzVal("wz-pw"), imap: wzVal("wz-imap"), smtp: wzVal("wz-smtp"), from: wzVal("wz-from") }, save, "Postfach verbunden");
+    if (j) wzMail();
   });
   const foot = el("div", "wz-stack"); foot.append(save);
-  if (st.mail) foot.append(wzBtn("Verbindung entfernen", async () => { if (!confirm("Postfach-Zugang löschen?")) return; const r = await post("/api/setup/mail/remove"); if (r.ok) { await wzLoad(); wzHub(); } }, "danger"), wzBtn("Später", wzBack, "ghost"));
-  else foot.append(wzBtn("Überspringen", wzBack, "ghost"));
-  wzShell("📧 E-Mail", wzBack, body, foot);
+  if (acc) foot.append(wzBtn("Konto entfernen", async () => { if (!confirm("Dieses Postfach löschen?")) return; const r = await post("/api/setup/mail/remove", { id: acc.id }); if (r.ok) { await wzLoad(); wzMail(); } }, "danger"));
+  foot.append(wzBtn("Zurück", () => wzMail(), "ghost"));
+  wzShell(acc ? "📧 " + acc.label : "📧 Neues Konto", () => wzMail(), body, foot);
 }
 
 // ---- Kalender ----

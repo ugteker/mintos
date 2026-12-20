@@ -77,20 +77,31 @@ export function createSetup(ctx) {
   const { tunnel, send, readJsonBody, profDir, createPairCode, QRCode, publicUrl, isFull, log } = ctx;
   const config = () => readJson(join(BOT_DIR, "config.json"), {});
 
+  const ACC_ID = /^[a-z0-9_-]{1,20}$/;
+  // Konten des Profils; das Hauptkonto nutzt MAIL_USER/MAIL_APP_PASSWORD und die Server aus der .env
+  const mailList = (prof, penv) => {
+    const l = [];
+    if (prof.mail && VAR.test(prof.mail.user ?? "") && VAR.test(prof.mail.password ?? "")) {
+      l.push({ id: "main", label: prof.mail.label || "Hauptkonto", user_var: prof.mail.user, pw_var: prof.mail.password, imap_host: penv.MAIL_IMAP_HOST || "imap.gmail.com", smtp_host: penv.MAIL_SMTP_HOST || "smtp.gmail.com", from_addr: prof.mail.from_addr });
+    }
+    for (const a of Array.isArray(prof.mail?.accounts) ? prof.mail.accounts : []) if (ACC_ID.test(a?.id ?? "")) l.push(a);
+    return l.map((a) => ({ id: a.id, label: a.label || a.id, user_var: a.user_var, pw_var: a.pw_var, imap_host: a.imap_host, smtp_host: a.smtp_host, from_addr: a.from_addr || "", login: penv[a.user_var] ?? "", on: !!(penv[a.user_var] && penv[a.pw_var]) }));
+  };
   const calVars = (prof) => (Array.isArray(prof.mail?.calendar) ? prof.mail.calendar : prof.mail?.calendar ? [prof.mail.calendar] : []).filter((v) => VAR.test(v));
 
   function stateOf(prof, all) {
     const P = profDir(prof.keys?.[0] ?? `wb:${prof.id}`);
     const penv = parseEnv(P.env);
     const owner = prof.role === "owner";
-    const mailOn = !!(prof.mail && penv[prof.mail.user] && penv[prof.mail.password]);
+    const mails = mailList(prof, penv);
+    const mailOn = mails.some((a) => a.on);
     const cals = calVars(prof).filter((v) => penv[v]);
     const homeOk = !!prof.home && existsSync(prof.home);
     const genv = parseEnv(GLOBAL_ENV);
     return {
       me: { id: prof.id, name: prof.name, role: prof.role, setupDone: !!prof.setup_done },
       steps: [
-        { id: "mail", icon: "📧", title: "E-Mail", desc: mailOn ? `Verbunden (${penv[prof.mail.user]})` : "Postfach lesen und Mails senden", done: mailOn },
+        { id: "mail", icon: "📧", title: "E-Mail", desc: mailOn ? `${mails.filter((a) => a.on).length} Konto(en) verbunden` : "Postfächer lesen und Mails senden", done: mailOn },
         { id: "calendar", icon: "📅", title: "Kalender", desc: cals.length ? `${cals.length} Kalender` : "Termine per iCal-Adresse", done: cals.length > 0 },
         { id: "files", icon: "📁", title: "Dateien", desc: homeOk ? prof.home : "Arbeitsordner und sensible Ordner", done: homeOk },
         { id: "photos", icon: "🖼️", title: "Fotos (Immich)", desc: penv.IMMICH_API_KEY ? "Verbunden" : "Bildersuche in Immich", done: !!penv.IMMICH_API_KEY },
@@ -101,7 +112,7 @@ export function createSetup(ctx) {
       tunnel: owner ? tunnel.state() : undefined,
       people: owner ? all.map((q) => ({ id: q.id, name: q.name, role: q.role, web: !!q.keys?.some((k) => k.startsWith("wb:")) })) : undefined,
       providers: Object.fromEntries(Object.entries(PROVIDERS).map(([k, v]) => [k, { name: v.name, hint: v.hint, custom: k === "other" }])),
-      mail: prof.mail && mailOn ? { user: penv[prof.mail.user], host: penv.MAIL_IMAP_HOST || "imap.gmail.com" } : null,
+      mails: mails.map(({ user_var, pw_var, ...a }) => a),
       calendars: calVars(prof).map((v) => ({ id: v, name: v.replace(/^CAL_ICAL_URL_?/, "") || "Standard", on: !!penv[v] })),
       files: { home: prof.home ?? "", sensitive: prof.sensitive ?? [], exclude: prof.index_exclude ?? [], canChangeHome: owner },
     };
@@ -163,26 +174,59 @@ export function createSetup(ctx) {
     const b = await readJsonBody(req);
 
     if (p === "/api/setup/mail") {
+      const penv = parseEnv(P.env);
+      const list = mailList(mine, penv);
+      const existing = b.id ? list.find((x) => x.id === b.id) : null;
+      if (b.id && !existing) return send(res, 404, { error: "Konto unbekannt" });
       const provider = PROVIDERS[b.provider] ? b.provider : "other";
+      const label = clean(b.label, 40) || existing?.label || (provider === "other" ? "Konto" : PROVIDERS[provider].name);
       const user = clean(b.user, 120);
-      const password = clean(b.password, 120).replace(/\s+/g, "");
-      const imap = provider === "other" ? clean(b.imap, 120) : PROVIDERS[provider].imap;
-      const smtp = provider === "other" ? clean(b.smtp, 120) : PROVIDERS[provider].smtp;
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(user)) return send(res, 400, { error: "Bitte eine gültige Adresse eintragen" });
-      if (!password) return send(res, 400, { error: "Bitte das App-Passwort eintragen" });
+      let password = clean(b.password, 120).replace(/\s+/g, "");
+      if (!password && existing) password = penv[existing.pw_var] ?? "";
+      const imap = provider === "other" ? clean(b.imap, 120).toLowerCase() : PROVIDERS[provider].imap;
+      const smtp = provider === "other" ? clean(b.smtp, 120).toLowerCase() : PROVIDERS[provider].smtp;
+      const from = clean(b.from, 120);
+      if (!user) return send(res, 400, { error: "Bitte Benutzername bzw. Adresse eintragen" });
+      if (provider !== "other" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(user)) return send(res, 400, { error: "Bitte eine gültige Adresse eintragen" });
+      if (from && !/^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/.test(from)) return send(res, 400, { error: "Absenderadresse ungültig" });
+      if (!password) return send(res, 400, { error: "Bitte das Passwort eintragen" });
       if (!hostOk(imap) || !hostOk(smtp)) return send(res, 400, { error: "Bitte IMAP- und SMTP-Server eintragen" });
-      const t = await run([join(BOT_DIR, "setup_test.py")], { aktion: "imap", host: imap, user, password });
+      if (!existing && list.length >= 6) return send(res, 400, { error: "Höchstens 6 Konten" });
+      const t = await run([join(BOT_DIR, "setup_test.py")], { aktion: "imap", host: imap, smtp_host: smtp, user, password });
       if (!t.ok) return send(res, 400, { error: `Anmeldung fehlgeschlagen: ${String(t.fehler ?? "").slice(0, 160)}` });
-      editEnv(P.env, { MAIL_USER: user, MAIL_APP_PASSWORD: password, MAIL_IMAP_HOST: imap, MAIL_SMTP_HOST: smtp });
-      mine.mail = { ...(mine.mail ?? {}), user: "MAIL_USER", password: "MAIL_APP_PASSWORD", calendar: mine.mail?.calendar ?? [] };
+      if (!existing && !list.length) {
+        editEnv(P.env, { MAIL_USER: user, MAIL_APP_PASSWORD: password, MAIL_IMAP_HOST: imap, MAIL_SMTP_HOST: smtp });
+        mine.mail = { ...(mine.mail ?? {}), user: "MAIL_USER", password: "MAIL_APP_PASSWORD", label, calendar: mine.mail?.calendar ?? [], accounts: mine.mail?.accounts ?? [] };
+        if (from) mine.mail.from_addr = from;
+      } else if (existing?.id === "main") {
+        editEnv(P.env, { MAIL_USER: user, MAIL_APP_PASSWORD: password, MAIL_IMAP_HOST: imap, MAIL_SMTP_HOST: smtp });
+        mine.mail.label = label;
+        if (from) mine.mail.from_addr = from; else delete mine.mail.from_addr;
+      } else {
+        let id = existing?.id;
+        if (!id) { id = slug(label).replace(/_/g, "-").slice(0, 20) || "konto"; let n = 2; const base = id; while (list.some((x) => x.id === id)) id = `${base.slice(0, 16)}-${n++}`; }
+        const tag = id.toUpperCase().replace(/[^A-Z0-9]/g, "_");
+        editEnv(P.env, { [`MAIL_${tag}_USER`]: user, [`MAIL_${tag}_PASSWORD`]: password });
+        const acc = { id, label, user_var: `MAIL_${tag}_USER`, pw_var: `MAIL_${tag}_PASSWORD`, imap_host: imap, smtp_host: smtp, ...(from ? { from_addr: from } : {}) };
+        const accs = Array.isArray(mine.mail?.accounts) ? mine.mail.accounts.filter((x) => x.id !== id) : [];
+        mine.mail = { ...(mine.mail ?? {}), accounts: [...accs, acc] };
+      }
       saveProfiles(all);
       log("Einrichtung: Postfach gespeichert für", prof.id);
       return send(res, 200, { ok: true, state: stateOf(mine, all) });
     }
 
     if (p === "/api/setup/mail/remove") {
-      editEnv(P.env, { MAIL_USER: null, MAIL_APP_PASSWORD: null, MAIL_IMAP_HOST: null, MAIL_SMTP_HOST: null });
-      if (mine.mail) { mine.mail.user = "MAIL_USER"; mine.mail.password = "MAIL_APP_PASSWORD"; }
+      const penv = parseEnv(P.env);
+      const acc = mailList(mine, penv).find((x) => x.id === b.id);
+      if (!acc) return send(res, 404, { error: "Konto unbekannt" });
+      if (acc.id === "main") {
+        editEnv(P.env, { MAIL_USER: null, MAIL_APP_PASSWORD: null, MAIL_IMAP_HOST: null, MAIL_SMTP_HOST: null });
+        delete mine.mail.user; delete mine.mail.password; delete mine.mail.label;
+      } else {
+        editEnv(P.env, { [acc.user_var]: null, [acc.pw_var]: null });
+        mine.mail.accounts = (mine.mail.accounts ?? []).filter((x) => x.id !== acc.id);
+      }
       saveProfiles(all);
       return send(res, 200, { ok: true, state: stateOf(mine, all) });
     }

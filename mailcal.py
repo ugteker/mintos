@@ -2,7 +2,7 @@
 """Lesender Zugriff auf Gmail (IMAP, readonly) und Kalender (geheime iCal-Adresse).
 Eingabe: JSON auf stdin, Ausgabe: JSON auf stdout. Zugangsdaten aus ~/bot/.env, werden nie ausgegeben.
 Lesen: IMAP nur schreibgeschützt (BODY.PEEK). Senden (Aktion "senden") darf nur der Bot-Code nach Bestätigung des Nutzers aufrufen."""
-import email, imaplib, json, os, re, smtplib, sys, urllib.request
+import email, imaplib, ipaddress, json, os, re, smtplib, socket, sys, urllib.request
 from datetime import date, datetime, timedelta
 from email.header import decode_header, make_header
 from email.message import EmailMessage
@@ -34,13 +34,27 @@ def hdr(v):
 
 
 VARS = {"user": "MAIL_USER", "pw": "MAIL_APP_PASSWORD", "cal": "CAL_ICAL_URL"}
+ACC = {"imap_host": None, "imap_port": 993, "smtp_host": None, "smtp_port": 465, "from_addr": None}
+HOST_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]{0,120}[A-Za-z0-9])?$")
+
+
+def check_host(h):
+    if not HOST_RE.match(h or "") or "." not in h:
+        raise RuntimeError("Servername ungültig")
+    for info in socket.getaddrinfo(h, None):
+        ip = ipaddress.ip_address(info[4][0])
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+            raise RuntimeError("Server liegt nicht im Internet")
 
 
 def connect():
     user, pw = ENV.get(VARS["user"]), ENV.get(VARS["pw"])
     if not user or not pw:
         raise RuntimeError("MAIL_USER/MAIL_APP_PASSWORD fehlen in .env")
-    m = imaplib.IMAP4_SSL(ENV.get("MAIL_IMAP_HOST", "imap.gmail.com"), 993, timeout=30)
+    host = ACC["imap_host"] or ENV.get("MAIL_IMAP_HOST", "imap.gmail.com")
+    if ACC["imap_host"]:
+        check_host(host)
+    m = imaplib.IMAP4_SSL(host, ACC["imap_port"], timeout=30)
     m._encoding = "utf-8"
     m.login(user, pw.replace(" ", ""))
     return m
@@ -182,9 +196,15 @@ def senden(p):
     if not user or not pw:
         raise RuntimeError("MAIL_USER/MAIL_APP_PASSWORD fehlen in .env")
     msg = EmailMessage()
-    msg["From"], msg["To"], msg["Subject"] = user, ", ".join(an), betreff
+    absender = ACC["from_addr"] or user
+    if not ADDR.match(absender):
+        raise RuntimeError("Absenderadresse fehlt für dieses Konto")
+    msg["From"], msg["To"], msg["Subject"] = absender, ", ".join(an), betreff
     msg.set_content(text)
-    with smtplib.SMTP_SSL(ENV.get("MAIL_SMTP_HOST", "smtp.gmail.com"), 465, timeout=30) as sm:
+    shost = ACC["smtp_host"] or ENV.get("MAIL_SMTP_HOST", "smtp.gmail.com")
+    if ACC["smtp_host"]:
+        check_host(shost)
+    with smtplib.SMTP_SSL(shost, ACC["smtp_port"], timeout=30) as sm:
         sm.login(user, pw.replace(" ", ""))
         sm.send_message(msg)
     return {"gesendet": True}
@@ -255,6 +275,17 @@ if __name__ == "__main__":
                     VARS[k] = v
             elif v and re.fullmatch(r"[A-Z0-9_]+", str(v)):
                 VARS[k] = v
+        for k in ("imap_host", "smtp_host"):
+            v = req.get(k)
+            if v:
+                ACC[k] = str(v).strip().lower()[:120]
+        for k in ("imap_port", "smtp_port"):
+            if req.get(k):
+                if int(req[k]) not in (993, 465):
+                    raise RuntimeError("Port nicht erlaubt (nur SSL: 993/465)")
+                ACC[k] = int(req[k])
+        if req.get("from_addr"):
+            ACC["from_addr"] = str(req["from_addr"]).strip()[:120]
         fn = {"mails": mails, "mail_lesen": mail_lesen, "termine": termine, "senden": senden}.get(a)
         if not fn:
             raise RuntimeError("unbekannte Aktion")
