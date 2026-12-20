@@ -230,6 +230,22 @@ function wzTunnel() {
   if (t.running) {
     const link = el("input"); link.readOnly = true; link.value = t.url; link.onfocus = () => link.select(); body.append(link);
   }
+  if (t.running) {
+    const pairBox = el("div", "wz-pairbox");
+    const mk = wzBtn("Kopplungslink für ein Gerät unterwegs erzeugen", async () => {
+      const r = await post("/api/setup/pair", { id: WZ.state.me.id, origin: t.url });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) return toast(j.error || "Fehler");
+      pairBox.innerHTML = "";
+      const qr = el("div", "qr-box"); qr.innerHTML = j.svg;
+      const link = el("input"); link.readOnly = true; link.value = j.link; link.onfocus = () => link.select();
+      const cp = wzBtn("Link kopieren", () => copy(j.link).then(() => toast("Kopiert")), "ghost");
+      pairBox.append(qr, link, cp, el("p", "wz-note", "Gilt nur 15 Minuten und einmal. Mit „Neu erzeugen“ bekommst du einen frischen Code."));
+      mk.textContent = "Neu erzeugen";
+    }, "ghost");
+    pairBox.append(mk);
+    body.append(pairBox);
+  }
   body.append(wzField(t.hasToken ? "Authtoken (gespeichert – nur zum Ändern eintragen)" : "ngrok-Authtoken", "wz-ntok", { type: "password" }));
   body.append(wzField("Feste Domain (optional)", "wz-ndom", { value: t.domain, ph: "z. B. name.ngrok-free.app" }));
   const on = wzBtn(t.enabled ? "Speichern & neu starten" : "Aktivieren", async () => {

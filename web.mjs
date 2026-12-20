@@ -523,7 +523,7 @@ export function initWeb(ctx) {
       const mine = Object.entries(sessions).filter(([, s]) => s.pid === sess.pid).sort((a, b) => b[1].last - a[1].last);
       return send(res, 200, { devices: mine.map(([k, s]) => ({ ua: s.ua, created: s.created, last: s.last, via: s.via ?? "lan", current: k === sha(sess.token) })) });
     }
-    if (p === "/api/me") return send(res, 200, { name: prof.name, id: prof.id, full: isFull(prof), owner: prof.role === "owner", setupDone: !!prof.setup_done, dmUnread: rooms.total(prof.id), ...(await modelInfo(h.key)) });
+    if (p === "/api/me") return send(res, 200, { name: prof.name, id: prof.id, full: isFull(prof), owner: prof.role === "owner", setupDone: !!prof.setup_done, tunnelUrl: tunnel.url(), dmUnread: rooms.total(prof.id), ...(await modelInfo(h.key)) });
     if (p === "/api/logout" && req.method === "POST") {
       delete sessions[sha(sess.token)];
       saveSessions();
@@ -664,7 +664,7 @@ export function initWeb(ctx) {
     }
     if (p === "/api/pair/new" && req.method === "POST") {
       const b = await readJsonBody(req);
-      const base = /^https?:\/\/[\w.\-:\[\]]+$/.test(String(b.origin ?? "")) ? b.origin : PUBLIC_URL;
+      const base = b.remote && tunnel.url() ? tunnel.url() : /^https?:\/\/[\w.\-:\[\]]+$/.test(String(b.origin ?? "")) ? b.origin : PUBLIC_URL;
       const link = `${base}/#pair=${createPairCode(sess.pid)}`;
       const svg = await QRCode.toString(link, { type: "svg", margin: 1, errorCorrectionLevel: "M", color: { dark: "#000000", light: "#ffffff" } });
       return send(res, 200, { link, svg, minutes: PAIR_MS / 60000 });

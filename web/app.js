@@ -616,19 +616,31 @@ function nameSheet() {
     setTimeout(() => inp.focus(), 50);
   });
 }
-function qrSheet() {
+function qrSheet(remote) {
+  const tun = S.me?.tunnelUrl;
+  if (remote === undefined) remote = !!tun;
   openSheet(async (sh) => {
     sh.append(el("h3", "", "Weiteres Gerät koppeln"));
-    sh.append(el("p", "sheet-note", "Kamera des anderen Geräts auf den Code halten und den Link öffnen. Der Code gilt einmal und nur kurz. Dein Zugriffstoken bleibt unverändert."));
+    if (tun) {
+      const g = el("div", "seg");
+      for (const [r, label] of [[true, "Unterwegs (ngrok)"], [false, "Heimnetz"]]) {
+        const b = el("button", r === remote ? "on" : "", label); b.type = "button"; b.onclick = () => qrSheet(r); g.append(b);
+      }
+      sh.append(g);
+    }
+    sh.append(el("p", "sheet-note", remote && tun
+      ? "Das Gerät wird über die öffentliche Adresse gekoppelt und funktioniert danach überall (auch zu Hause, mit Internet)."
+      : "Das Gerät wird über das Heimnetz gekoppelt und funktioniert danach nur zu Hause oder per WireGuard."));
     const box = el("div", "qr-box", "Wird erzeugt…"); sh.append(box);
-    const r = await post("/api/pair/new", { origin: location.origin }).catch(() => null);
+    const r = await post("/api/pair/new", { origin: location.origin, remote: !!(remote && tun) }).catch(() => null);
     if (!r?.ok) { box.textContent = "Code konnte nicht erzeugt werden"; return; }
     const { link, svg, minutes } = await r.json();
     box.innerHTML = svg;
-    const note = el("p", "sheet-note", `Gültig ${minutes} Minuten, einmal einlösbar.`);
+    const note = el("p", "sheet-note", `Gilt nur ${minutes} Minuten und kann einmal eingelöst werden.`);
     const cp = el("button", "chip", "Link kopieren"); cp.type = "button";
     cp.onclick = async () => { await copy(link); cp.textContent = "Kopiert ✓"; };
-    sh.append(note, cp);
+    const nw = el("button", "chip", "Neuen Code erzeugen"); nw.type = "button"; nw.onclick = () => qrSheet(remote);
+    sh.append(note, cp, nw);
   });
 }
 function tokenSheet() {
