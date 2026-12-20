@@ -21,4 +21,5 @@ __pycache__/
 *.save.*
 config.json
 admin-karte.md
+web-rooms/
 web-dm/

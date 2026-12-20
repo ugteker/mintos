@@ -13,7 +13,7 @@ const post = (p, body) => api(p, { method: "POST", headers: { "Content-Type": "a
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const strip = (s) => String(s ?? "").replace(/\[\[[^\[\]]*$/, "");
-const fileUrl = (f, dl) => (f.dm ? `/api/dm/file?with=${encodeURIComponent(f.dm)}&n=${encodeURIComponent(f.name)}` : `/api/file?d=${f.dir}&n=${encodeURIComponent(f.name)}`) + (dl ? "&dl=1" : "");
+const fileUrl = (f, dl) => (f.room ? `/api/rooms/file?room=${encodeURIComponent(f.room)}&n=${encodeURIComponent(f.name)}` : `/api/file?d=${f.dir}&n=${encodeURIComponent(f.name)}`) + (dl ? "&dl=1" : "");
 const shown = (n) => n.replace(/^\d{10,}-/, "");
 const fmtSize = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 let toastT;
@@ -161,7 +161,7 @@ function addEl(m) {
   live ? list.insertBefore(e, live) : list.append(e);
 }
 function refreshEmpty() {
-  $("#empty").hidden = S.dm || S.msgs.length > 0 || S.busy;
+  $("#empty").hidden = S.room || S.msgs.length > 0 || S.busy;
 }
 function nearBottom() { return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 140; }
 function toBottom(force) { if (force || (S.stick && !S.hold)) requestAnimationFrame(() => (scroller.scrollTop = scroller.scrollHeight)); }
@@ -204,7 +204,7 @@ function updateSend() {
 }
 
 function onEvent(type, d) {
-  if (type.startsWith("dm")) return dmEvent(type, d);
+  if (type.startsWith("rm")) return rmEvent(type, d);
   if (type === "convs") { S.convs = d.convs; renderDrawer(); updateTitle(); return; }
   if (type === "model") { S.me.model = d.model; S.me.modelName = d.modelName; updateTitle(); return; }
   if (type === "convdel") {
@@ -267,7 +267,7 @@ const pickDefault = () => {
   return S.convs.find((c) => c.id === saved)?.id ?? real[0]?.id ?? null;
 };
 async function openConv(id) {
-  dmLeave();
+  rmLeave();
   if (!id) { const r = await post("/api/conv"); if (!r.ok) return toast((await r.json()).error || "Fehler"); id = (await r.json()).id; await loadConvs(); }
   S.cur = id;
   localStorage.setItem("mw-cur", id);
@@ -279,7 +279,7 @@ async function openConv(id) {
 }
 const curConv = () => S.convs.find((c) => c.id === S.cur);
 function updateTitle() {
-  if (S.dm) { $("#title-text").textContent = DM.name; document.title = `${DM.name} – mintos`; return; }
+  if (S.room) { const n = R.info?.title ?? ""; $("#title-text").textContent = n; document.title = `${n} – mintos`; return; }
   const c = curConv();
   $("#title-text").textContent = c ? c.title : "mintos";
   $("#model-line").textContent = S.me?.modelName ?? "";
@@ -298,11 +298,11 @@ function connect() {
       const info = await (await api("/api/me")).json();
       Object.assign(S.me, info);
       if (S.cur && !curConv()) S.cur = null;
-      if (S.dm) await dmOpen(S.dm); else if (S.cur) await loadHistory(); else await openConv(pickDefault());
+      if (S.room) await rmOpen(S.room); else if (S.cur) await loadHistory(); else await openConv(pickDefault());
     } catch { /* wird beim nächsten Verbinden erneut versucht */ }
     sendVis();
   });
-  for (const t of ["msg", "upd", "del", "status", "live", "reset", "convs", "model", "convdel", "dm", "dmread", "dmunread", "dmai"]) es.addEventListener(t, (e) => onEvent(t, JSON.parse(e.data)));
+  for (const t of ["msg", "upd", "del", "status", "live", "reset", "convs", "model", "convdel", "rm", "rmread", "rmmeta", "rmai"]) es.addEventListener(t, (e) => onEvent(t, JSON.parse(e.data)));
   es.onerror = () => { if (!S.offline) { S.offline = true; toast("Verbindung unterbrochen, verbinde neu…"); } if (es.readyState === EventSource.CLOSED) api("/api/me").then(() => setTimeout(connect, 1500)).catch(() => {}); };
 }
 const sendVis = () => S.client && post("/api/vis", { client: S.client, visible: document.visibilityState === "visible" }).catch(() => {});
@@ -316,7 +316,7 @@ async function send(text, again) {
   const files = again ?? S.uploads.map((u) => u.id);
   if (!again) { S.uploads = []; renderPending(); }
   S.stick = true;
-  if (S.dm) return dmSend(text, files);
+  if (S.room) return rmSend(text, files);
   await post("/api/send", { c: S.cur, text, files }).catch(() => toast("Senden fehlgeschlagen"));
 }
 $("#composer").addEventListener("submit", (e) => {
@@ -348,7 +348,7 @@ async function uploadFiles(files) {
     const u = { name: f.name, up: true };
     S.uploads.push(u); S.uploading++; renderPending();
     try {
-      const r = await api(S.dm ? `/api/dm/upload?with=${encodeURIComponent(S.dm)}&name=${encodeURIComponent(f.name)}` : `/api/upload?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f });
+      const r = await api(S.room ? `/api/rooms/upload?room=${encodeURIComponent(S.room)}&name=${encodeURIComponent(f.name)}` : `/api/upload?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f });
       if (!r.ok) throw new Error((await r.json()).error || "Fehler");
       Object.assign(u, await r.json(), { up: false });
     } catch (err) {
@@ -457,8 +457,8 @@ function convActions(c) {
   return box;
 }
 wide.addEventListener("change", () => { $("#drawer-bg").hidden = true; });
-window.addEventListener("hashchange", () => { const m = location.hash.match(/c=([a-f0-9]+)/); const d = location.hash.match(/c=dm-([\w-]+)/); if (d) { history.replaceState(null, "", location.pathname); dmOpen(d[1]); } else if (m) { history.replaceState(null, "", location.pathname); openConv(m[1]); } });
-navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.cid) (e.data.cid.startsWith("dm-") ? dmOpen(e.data.cid.slice(3)) : openConv(e.data.cid)); });
+window.addEventListener("hashchange", () => { const m = location.hash.match(/c=([a-f0-9]+)/); const d = location.hash.match(/c=((?:dm|g)-[a-f0-9]+)/); if (d) { history.replaceState(null, "", location.pathname); rmOpen(d[1]); } else if (m) { history.replaceState(null, "", location.pathname); openConv(m[1]); } });
+navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.cid) (e.data.cid.startsWith("rm-") ? rmOpen(e.data.cid.slice(3)) : openConv(e.data.cid)); });
 
 // ---- Einstellungen (pro Gerät) ----
 const pref = (k, d) => localStorage.getItem("pref-" + k) ?? d;
@@ -504,6 +504,7 @@ $("#model-line").onclick = () => modelSheet();
 $("#btn-menu").onclick = () => openSheet((sh) => {
   sh.append(
     item("🧭", "Menü mit Aktionen", "Was kann ich für dich tun?", () => { closeSheet(); send("menü"); }),
+    ...(S.room ? [] : [item("👥", "Mit Person teilen …", "Gemeinsamen Raum mit diesem Gespräch anlegen", () => { closeSheet(); rmNewGroup(S.cur); })]),
     item("🧹", "Dieses Gespräch leeren", "Verlauf und KI-Gedächtnis dieses Gesprächs vergessen", () => { closeSheet(); if (confirm("Dieses Gespräch leeren?")) send("/neu"); }),
     el("hr"),
     item("🚪", "Dieses Gerät abmelden", null, async () => { closeSheet(); await post("/api/logout").catch(() => {}); location.reload(); }),
@@ -713,7 +714,7 @@ async function start() {
   S.me = await r.json();
   $("#login").hidden = true; $("#app").hidden = false;
   $("#greeting").textContent = greeting();
-  const hd = location.hash.match(/c=dm-([\w-]+)/);
+  const hd = location.hash.match(/c=((?:dm|g)-[a-f0-9]+)/);
   const hc = hd ? null : location.hash.match(/c=([a-f0-9]+)/);
   if (hc) { S.cur = hc[1]; history.replaceState(null, "", location.pathname); } else S.cur = localStorage.getItem("mw-cur");
   $("#attach").hidden = !S.me.full;
@@ -725,8 +726,8 @@ async function start() {
   connect();
   refreshPush();
   installHint();
-  dmLoad();
-  if (hd) { history.replaceState(null, "", location.pathname); dmOpen(hd[1]); }
+  rmLoad();
+  if (hd) { history.replaceState(null, "", location.pathname); rmOpen(hd[1]); }
   if (S.me.full && !S.me.setupDone) openWizard(true);
 }
 

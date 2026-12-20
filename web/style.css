@@ -313,3 +313,10 @@ html, body { touch-action: manipulation; }
 .dm-aicard { align-self: stretch; border: 1px dashed var(--accent); border-radius: 14px; padding: 10px 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--card); }
 .dm-aicard .lead { font-weight: 600; flex-basis: 100%; }
 .dm-aicard .txt { white-space: pre-wrap; flex-basis: 100%; font-size: 14px; }
+.dp-head { display: flex; justify-content: space-between; align-items: center; }
+.dp-plus { border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; font-size: 12px; text-transform: none; }
+.rm-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; max-width: 760px; margin: 0 auto; padding: 6px 14px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
+.rm-bar[hidden] { display: none; }
+.rm-in { width: 100%; padding: 10px 12px; margin: 6px 0; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--fg); font: inherit; box-sizing: border-box; }
+.rm-chk { display: block; padding: 8px 4px; }
+.sheet-sub { color: var(--muted); font-size: 13px; margin: 0 0 8px; }
