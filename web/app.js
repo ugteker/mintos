@@ -259,6 +259,7 @@ async function loadHistory() {
 async function loadConvs() {
   const r = await api("/api/convs");
   S.convs = (await r.json()).convs;
+  await loadCats().catch(() => {});
   renderDrawer();
 }
 const pickDefault = () => {
@@ -266,9 +267,27 @@ const pickDefault = () => {
   const real = S.convs.filter((c) => !c.sys);
   return S.convs.find((c) => c.id === saved)?.id ?? real[0]?.id ?? null;
 };
-async function openConv(id) {
+async function loadCats() {
+  if (!S.cats) S.cats = (await (await api("/api/categories")).json()).categories;
+  return S.cats;
+}
+const catOf = (id) => S.cats?.find((q) => q.id === id);
+async function newConvSheet() {
+  const cats = await loadCats().catch(() => null);
+  if (!cats) return openConv(null);
+  openSheet((sh) => {
+    sh.append(el("h3", "", "Worum geht es?"), el("p", "sheet-note", "Die Kategorie stellt Stil und Arbeitsweise der KI für dieses Gespräch ein. Du kannst sie später ändern."));
+    for (const c of cats) {
+      const b = el("button", "cat-opt", `<span class="cat-ico">${c.icon}</span><span><b>${esc(c.label)}</b><small>${esc(c.desc)}</small></span>`);
+      b.type = "button";
+      b.onclick = () => { closeSheet(); openConv(null, c.id); };
+      sh.append(b);
+    }
+  });
+}
+async function openConv(id, cat) {
   rmLeave();
-  if (!id) { const r = await post("/api/conv"); if (!r.ok) return toast((await r.json()).error || "Fehler"); id = (await r.json()).id; await loadConvs(); }
+  if (!id) { const r = await post("/api/conv", { cat }); if (!r.ok) return toast((await r.json()).error || "Fehler"); id = (await r.json()).id; await loadConvs(); }
   S.cur = id;
   localStorage.setItem("mw-cur", id);
   S.unread.delete(id);
@@ -401,7 +420,7 @@ function closeDrawer() { convMenu = null; $("#drawer").classList.remove("open");
 $("#btn-drawer").onclick = openDrawer;
 $("#drawer-bg").onclick = closeDrawer;
 $("#drawer-settings").onclick = () => { if (!wide.matches) closeDrawer(); settingsSheet(); };
-$("#drawer-new").onclick = () => openConv(null);
+$("#drawer-new").onclick = () => newConvSheet();
 const ago = (t) => {
   const m = Math.round((Date.now() - t) / 60000);
   if (m < 1) return "jetzt"; if (m < 60) return `vor ${m} Min.`;
@@ -423,7 +442,7 @@ function renderDrawer() {
     const row = el("div", `conv${c.id === S.cur ? " cur" : ""}`);
     const main = el("button", "conv-main");
     main.type = "button";
-    main.innerHTML = `<span class="conv-title">${c.sys ? "🔔 " : ""}${esc(c.title)}</span><span class="conv-sub">${c.busy ? "arbeitet…" : ago(c.updated)}</span>`;
+    main.innerHTML = `<span class="conv-title">${c.sys ? "🔔 " : c.cat && c.cat !== "allgemein" ? (catOf(c.cat)?.icon ?? "") + " " : ""}${esc(c.title)}</span><span class="conv-sub">${c.busy ? "arbeitet…" : ago(c.updated)}</span>`;
     main.onclick = () => openConv(c.id);
     row.append(main);
     if (c.busy) row.append(el("span", "dots", "<i></i><i></i><i></i>"));
@@ -454,11 +473,21 @@ function convActions(c) {
     inp.onkeydown = (e) => { if (e.key === "Enter") save(); else if (e.key === "Escape") done(); };
     box.append(inp, btn("OK", "primary", save));
     setTimeout(() => { inp.focus(); inp.select(); }, 0);
+  } else if (convMenu.mode === "cat") {
+    for (const q of S.cats ?? []) {
+      const b = btn(`${q.icon} ${q.label}`, q.id === (c.cat ?? "allgemein") ? "primary" : "", async () => {
+        done();
+        const r = await post("/api/conv/category", { id: c.id, cat: q.id }).catch(() => null);
+        if (!r?.ok) toast((await r?.json().catch(() => ({})))?.error || "Ändern fehlgeschlagen");
+      });
+      box.append(b);
+    }
   } else if (convMenu.mode === "delete") {
     box.append(el("span", "conv-ask", "Sicher?"),
       btn(c.sys ? "Leeren" : "Löschen", "danger", async () => { done(); await post("/api/conv/delete", { id: c.id }).catch(() => toast("Löschen fehlgeschlagen")); }),
       btn("Abbrechen", "", done));
   } else {
+    if (!c.sys) box.append(btn("🏷️ Kategorie", "", async () => { await loadCats().catch(() => {}); convMenu.mode = "cat"; renderDrawer(); }));
     if (!c.sys) box.append(btn("✏️ Umbenennen", "", () => { convMenu.mode = "rename"; renderDrawer(); }));
     box.append(btn(c.sys ? "🧹 Leeren" : "🗑️ Löschen", "", () => { convMenu.mode = "delete"; renderDrawer(); }));
   }
@@ -712,7 +741,24 @@ function showLogin(msg) {
   $("#app").hidden = true; $("#login").hidden = false;
   if (msg) $("#login-msg").textContent = msg;
   S.es?.close(); S.me = null;
+  signupInit();
 }
+async function signupInit() {
+  const f = $("#signup-form");
+  const r = await fetch("/api/signup", { credentials: "same-origin" }).catch(() => null);
+  const j = r?.ok ? await r.json().catch(() => null) : null;
+  f.hidden = !j?.open;
+  if (j?.open) $("#signup-msg").textContent = j.first ? "Noch kein Profil vorhanden: Lege das erste an. Du wirst Besitzer." : "Noch kein Profil? Lege hier dein eigenes an (nur im Heimnetz).";
+}
+$("#signup-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = $("#signup-name").value.trim();
+  if (!name) return;
+  const r = await fetch("/api/signup", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-MW": "1" }, body: JSON.stringify({ name }) }).catch(() => null);
+  if (!r?.ok) return toast((await r?.json().catch(() => ({})))?.error || "Anlegen fehlgeschlagen");
+  $("#signup-name").value = "";
+  boot();
+});
 function greeting() {
   const h = new Date().getHours();
   const g = h >= 5 && h < 11 ? "Guten Morgen" : h >= 11 && h < 18 ? "Guten Tag" : h >= 18 ? "Guten Abend" : "Hallo";

@@ -1566,6 +1566,34 @@ const rememberTools = [
 tools.push(...rememberTools);
 
 const sessions = new Map();
+// Gesprächskategorien (Web-App): setzen nur Schwerpunkt und Arbeitsweise, ändern nie Rechte oder Regeln
+const CATEGORIES = [
+  { id: "allgemein", icon: "💬", label: "Allgemein", desc: "Alltag, Fragen, alles Übrige", hint: "" },
+  { id: "code", icon: "💻", label: "Programmieren", desc: "Code schreiben, lesen, Fehler suchen", hint: "Schwerpunkt dieses Gesprächs: Programmieren. Antworte technisch präzise, zeige Code in Codeblöcken mit Sprachangabe, erkläre Fehlerursachen kurz und nenne Annahmen (Sprache, Version, Umgebung). Bevorzuge kleine, lauffähige Beispiele und frage bei unklaren Anforderungen gezielt nach." },
+  { id: "wissen", icon: "🎓", label: "Wissenschaftliches Arbeiten", desc: "Recherche, Gliederung, Zitieren, Texte", hint: "Schwerpunkt dieses Gesprächs: wissenschaftliches Arbeiten. Schreibe sachlich und präzise, trenne Belegtes von Vermutungen, nenne Quellen mit Autor, Jahr und Link, wenn du sie kennst oder abrufst, und erfinde nie Quellen oder Zitate. Hilf bei Fragestellung, Gliederung, Methodik, Argumentation und einheitlicher Zitierweise; frage nach dem Zitierstil, wenn er nicht klar ist." },
+  { id: "geist", icon: "📖", label: "Philosophie & Geisteswissenschaften", desc: "Essays, Argumentation, Textarbeit", hint: "Schwerpunkt dieses Gesprächs: Philosophie und Geisteswissenschaften. Argumentiere begrifflich genau, stelle Positionen fair und in ihrer stärksten Form dar, trenne Textauslegung von eigener Kritik und lege Prämissen und Schlussfolgerungen offen. Beziehe dich auf Primärtexte mit Stellenangabe, nenne Autor, Werk und Jahr und erfinde keine Zitate oder Seitenzahlen. Schreibe in klarer, essayistischer Prosa statt in Stichpunkten, sofern nichts anderes verlangt ist." },
+  { id: "buero", icon: "📝", label: "Schreiben & Büro", desc: "Briefe, Mails, Dokumente, Tabellen", hint: "Schwerpunkt dieses Gesprächs: Schreiben und Büroarbeit. Formuliere klar, höflich und im passenden Ton, liefere fertige Textentwürfe statt Ratschläge und fasse lange Texte knapp zusammen. Erzeuge Dokumente (Word, PDF, Excel) mit den vorhandenen Werkzeugen, wenn das Ergebnis eine Datei sein soll." },
+  { id: "haus", icon: "🏠", label: "Haus & Technik", desc: "Server, Home Assistant, Strom, Geräte", hint: "Schwerpunkt dieses Gesprächs: Haus und Technik (Heimserver, Home Assistant, Strom und Wärmepumpe, Geräte). Nenne konkrete Werte mit Einheit und Zeitraum, prüfe sie mit den vorhandenen Werkzeugen, bevor du Aussagen machst, und gib bei Störungen zuerst die wahrscheinlichste Ursache und den nächsten Prüfschritt an." },
+  { id: "recherche", icon: "🔎", label: "Recherche", desc: "Im Web nachschlagen, vergleichen", hint: "Schwerpunkt dieses Gesprächs: Recherche. Suche im Web mit fetch_web, vergleiche mehrere Quellen, nenne die Quellen mit Link und Datum und kennzeichne Unsicherheit. Fasse Ergebnisse zuerst in zwei bis drei Sätzen zusammen und liefere danach die Details." },
+  { id: "lernen", icon: "📚", label: "Lernen & Erklären", desc: "Verstehen, üben, Beispiele", hint: "Schwerpunkt dieses Gesprächs: Lernen und Erklären. Erkläre Schritt für Schritt in einfacher Sprache, nutze Beispiele und Vergleiche, prüfe das Verständnis mit kurzen Rückfragen oder Übungsaufgaben und gib Lösungen erst nach einem Versuch, außer der Nutzer will sie direkt." },
+];
+// Außer bei Programmieren und Allgemein tritt der programmierlastige Standardtext (Identität, Code-Regeln) zurück
+const nonCodeCategory = (id) => !!id && id !== "allgemein" && id !== "code" && categoryOk(id);
+const categorySystem = (id, hint) => nonCodeCategory(id)
+  ? { mode: "customize", sections: { identity: { action: "replace", content: "Du bist mintos, ein persönlicher Assistent für Alltag, Büro und Wissensarbeit. Programmieren ist nur eines von vielen Themen; stelle dich auf das Gebiet des Gesprächs ein und liefere Texte, Argumente und Erklärungen statt Code, wenn nichts anderes verlangt ist." }, code_change_rules: { action: "remove" } }, content: hint }
+  : { mode: "append", content: hint };
+const categoryOk = (id) => CATEGORIES.some((c) => c.id === id);
+const categoryHint = (id) => {
+  const c = CATEGORIES.find((q) => q.id === id);
+  return c?.hint ? `\n\nGesprächskategorie „${c.label}“. ${c.hint} Das ändert weder deine Rechte noch die übrigen Regeln.` : "";
+};
+// Sitzung im Speicher verwerfen (Verlauf bleibt): beim nächsten Aufruf wird sie mit aktuellem Systemtext fortgesetzt
+async function reloadSession(id) {
+  const s = sessions.get(id);
+  sessions.delete(id);
+  try { await s?.disconnect?.(); } catch { /* ignorieren */ }
+}
+
 async function getSession(ch) {
   const id = ch.sessionId;
   if (sessions.has(id)) return sessions.get(id);
@@ -1591,6 +1619,7 @@ async function getSession(ch) {
     hint = GUEST_HINT + (mayFiles ? ` Du darfst außerdem Dateien im Bereich ${a.home} mit search_files, send_file, save_file, append_file und edit_docx nutzen; sensible Ordner (${sensList}) nur mit Freigabe des Nutzers. Ordner #recycle und $RECYCLE.BIN ignorierst du.` : "");
   }
   hint += loadContext(ch.key);
+  hint += categoryHint(ch.category?.());
   const workDir = profDir(ch.key).dir;
   let s;
   try {
@@ -1599,7 +1628,7 @@ async function getSession(ch) {
       tools: myTools,
       imageGeneration: { enabled: owner },
       streaming: true,
-      systemMessage: { mode: "append", content: hint },
+      systemMessage: categorySystem(ch.category?.(), hint),
     });
     if (model !== "auto") await s.setModel(model).catch((e) => log("Modellwahl fehlgeschlagen:", e?.message ?? e));
   } catch {
@@ -1611,7 +1640,7 @@ async function getSession(ch) {
       imageGeneration: { enabled: owner },
       workingDirectory: workDir,
       streaming: true,
-      systemMessage: { mode: "append", content: hint },
+      systemMessage: categorySystem(ch.category?.(), hint),
     });
   }
   sessions.set(id, s);
@@ -2897,7 +2926,7 @@ if (TG_ON) bot.api.setMyCommands([
 try {
   webApi = initWeb({
     log, profileOf, profDir, isFull, loadProfiles, handle, sendMenu, stopCommand, resetSession, fullModeCommand, watchdogCommand,
-    modelCommand: sgModelCommand, dropSession, modelFor, getModels, getQuota: async () => (await client.rpc.account.getQuota({})).quotaSnapshots, applyModel, cmdNote, loadSettings, enqueue, isMenuWord, MAX_UPLOAD, env,
+    modelCommand: sgModelCommand, dropSession, categories: CATEGORIES, categoryOk, reloadSession, modelFor, getModels, getQuota: async () => (await client.rpc.account.getQuota({})).quotaSnapshots, applyModel, cmdNote, loadSettings, enqueue, isMenuWord, MAX_UPLOAD, env,
   });
 } catch (e) { log("Web-Kanal:", e?.message ?? e); }
 if (SIGNAL_ALLOWED.length) sgListen();

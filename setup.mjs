@@ -56,7 +56,7 @@ function editEnv(file, changes) {
 }
 
 function saveProfiles(all) {
-  if (!existsSync(`${PROFILE_FILE}.bak-pre-setup`)) copyFileSync(PROFILE_FILE, `${PROFILE_FILE}.bak-pre-setup`);
+  if (existsSync(PROFILE_FILE) && !existsSync(`${PROFILE_FILE}.bak-pre-setup`)) copyFileSync(PROFILE_FILE, `${PROFILE_FILE}.bak-pre-setup`);
   writeFileSync(`${PROFILE_FILE}.tmp`, JSON.stringify(all, null, 2) + "\n", { mode: 0o600 });
   renameSync(`${PROFILE_FILE}.tmp`, PROFILE_FILE);
 }
@@ -303,5 +303,20 @@ export function createSetup(ctx) {
     return send(res, 404, { error: "unbekannt" });
   }
 
-  return { handle };
+  // Selbstanlage (nur Heimnetz, Aufruf aus web.mjs): das erste Profil wird Besitzer, alle weiteren "full"
+  function ownerExists() { return readJson(PROFILE_FILE, []).some((q) => q.role === "owner"); }
+  function signup(rawName) {
+    const name = clean(rawName, 40).replace(/\s+/g, " ");
+    const id = slug(name);
+    if (!name || id.length < 2) return { error: "Bitte einen Namen eintragen" };
+    const all = readJson(PROFILE_FILE, []);
+    if (all.some((q) => q.id === id)) return { error: "Diesen Namen gibt es schon, bitte einen anderen wählen" };
+    const first = !all.some((q) => q.role === "owner");
+    all.push({ id, name, role: first ? "owner" : "full", default_channel: `wb:${id}`, keys: [`wb:${id}`], sensitive: [], index_exclude: [] });
+    saveProfiles(all);
+    profDir(`wb:${id}`);
+    log("Selbstanlage: Profil angelegt", id, first ? "(Besitzer)" : "");
+    return { ok: true, id, owner: first };
+  }
+  return { handle, signup, ownerExists };
 }

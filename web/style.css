@@ -370,3 +370,8 @@ html, body { position: fixed; inset: 0; width: 100%; overflow: hidden; overscrol
   .wz-two { display: grid; grid-template-columns: 1fr 250px; gap: 24px; align-items: start; }
   .wz-side { margin-top: 0; position: sticky; top: 0; }
 }
+
+.cat-opt { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; padding: 10px 12px; margin: 4px 0; border: 1px solid var(--line, rgba(128,128,128,.25)); border-radius: 12px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.cat-opt:hover { background: rgba(128,128,128,.12); }
+.cat-opt .cat-ico { font-size: 22px; }
+.cat-opt small { display: block; opacity: .65; }

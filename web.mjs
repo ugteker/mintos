@@ -108,7 +108,7 @@ const isPrivateIp = (ip) => {
 
 export function initWeb(ctx) {
   const { log, profileOf, profDir, isFull, loadProfiles, handle, sendMenu, stopCommand, resetSession, fullModeCommand, watchdogCommand,
-    modelCommand, dropSession, getModels, getQuota, applyModel, modelFor, cmdNote, loadSettings, enqueue, isMenuWord, MAX_UPLOAD, env } = ctx;
+    modelCommand, dropSession, categories, categoryOk, reloadSession, getModels, getQuota, applyModel, modelFor, cmdNote, loadSettings, enqueue, isMenuWord, MAX_UPLOAD, env } = ctx;
   const PORT = Number(env.WEB_PORT || 8443);
   const CA_PORT = Number(env.WEB_CA_PORT || 8089);
   const PUBLIC_HOST = env.WEB_HOST || "192.168.1.68";
@@ -145,7 +145,7 @@ export function initWeb(ctx) {
   const indexFile = (h) => join(dirOf(h), "web-convs.json");
   const histFile = (h, cid) => join(dirOf(h), cid === SYS ? "web-chat.json" : `web-chat-${cid}.json`);
   const saveIndex = (h) => {
-    try { writeJson(indexFile(h), [...h.convs.values()].map((c) => ({ id: c.id, title: c.title, created: c.created, updated: c.updated }))); } catch (e) { log("Web-Index:", e?.message ?? e); }
+    try { writeJson(indexFile(h), [...h.convs.values()].map((c) => ({ id: c.id, title: c.title, created: c.created, updated: c.updated, cat: c.cat }))); } catch (e) { log("Web-Index:", e?.message ?? e); }
   };
   function saveHist(h, c) {
     if (c.saveTimer) return;
@@ -158,12 +158,12 @@ export function initWeb(ctx) {
     const chunk = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
     for (const c of h.clients) { try { c.res.write(chunk); } catch { /* Verbindung weg */ } }
   };
-  const convMeta = (c) => ({ id: c.id, title: c.title, updated: c.updated, busy: c.busy, sys: c.id === SYS });
+  const convMeta = (c) => ({ id: c.id, title: c.title, updated: c.updated, busy: c.busy, sys: c.id === SYS, cat: c.cat ?? "allgemein" });
   const convList = (h) => [...h.convs.values()].filter((c) => (c.id !== SYS || c.msgs.length) && !rooms.hiddenConv(h.pid, c.id)).sort((a, b) => b.updated - a.updated).map(convMeta);
   const emitConvs = (h) => emit(h, "convs", { convs: convList(h) });
 
-  function newConv(h, id, title, created = Date.now()) {
-    const c = { id, title, created, updated: created, msgs: [], busy: false, status: null, live: "", liveId: null, liveTimer: null, saveTimer: null, pend: new Map() };
+  function newConv(h, id, title, created = Date.now(), cat = "allgemein") {
+    const c = { id, title, cat: categoryOk(cat) ? cat : "allgemein", created, updated: created, msgs: [], busy: false, status: null, live: "", liveId: null, liveTimer: null, saveTimer: null, pend: new Map() };
     c.msgs = readJson(histFile(h, id), []);
     if (c.msgs.length) c.updated = Math.max(c.updated, c.msgs[c.msgs.length - 1].ts ?? 0);
     c.ch = makeChannel(h, c);
@@ -176,15 +176,15 @@ export function initWeb(ctx) {
     if (!h) {
       h = { pid, key: webKeyOf(pid) ?? key, clients: new Set(), convs: new Map() };
       hubs.set(pid, h);
-      for (const m of readJson(indexFile(h), [])) if (m.id !== SYS && /^[a-f0-9]{6,12}$/.test(m.id)) newConv(h, m.id, m.title, m.created);
+      for (const m of readJson(indexFile(h), [])) if (m.id !== SYS && /^[a-f0-9]{6,12}$/.test(m.id)) newConv(h, m.id, m.title, m.created, m.cat);
       newConv(h, SYS, SYS_TITLE);
     }
     return h;
   }
   const sysCh = (key) => hubOf(key).convs.get(SYS).ch;
-  function createConv(h) {
+  function createConv(h, cat) {
     if (h.convs.size > MAX_CONVS) return null;
-    const c = newConv(h, randomBytes(4).toString("hex"), "Neues Gespräch");
+    const c = newConv(h, randomBytes(4).toString("hex"), "Neues Gespräch", Date.now(), cat);
     saveIndex(h);
     emitConvs(h);
     return c;
@@ -256,6 +256,7 @@ export function initWeb(ctx) {
     const ch = {
       key: h.key,
       sessionId: `wb-${h.pid}-${c.id}`,
+      category: () => c.cat,
       maxLen: 50000,
       typingEveryMs: 5000,
       noStatus: true,
@@ -430,6 +431,15 @@ export function initWeb(ctx) {
     "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
     "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; manifest-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
   };
+  function issueSession(pid, req, viaTunnel, secure) {
+    const token = randomBytes(32).toString("base64url");
+    const mine = Object.entries(sessions).filter(([, s]) => s.pid === pid).sort((a, b2) => a[1].created - b2[1].created);
+    while (mine.length >= MAX_DEVICES) delete sessions[mine.shift()[0]];
+    sessions[sha(token)] = { pid, created: Date.now(), last: Date.now(), ua: String(req.headers["user-agent"] ?? "").slice(0, 120), via: viaTunnel ? "tunnel" : "lan" };
+    saveSessions();
+    return `${COOKIE}=${token}; Path=/; Max-Age=${SESSION_MS / 1000}; HttpOnly${secure ? "; Secure" : ""}; SameSite=Lax`;
+  }
+  const signups = [];
   const fails = new Map();
   const pairFailed = (ip) => { const l = (fails.get(ip) ?? []).filter((t) => Date.now() - t < 600000); l.push(Date.now()); fails.set(ip, l); return l.length; };
 
@@ -497,13 +507,22 @@ export function initWeb(ctx) {
         delete pairs[hash];
         writeJson(PAIRS_FILE, pairs);
       }
-      const token = randomBytes(32).toString("base64url");
-      const mine = Object.entries(sessions).filter(([, s]) => s.pid === entry.pid).sort((a, b2) => a[1].created - b2[1].created);
-      while (mine.length >= MAX_DEVICES) delete sessions[mine.shift()[0]];
-      sessions[sha(token)] = { pid: entry.pid, created: Date.now(), last: Date.now(), ua: String(req.headers["user-agent"] ?? "").slice(0, 120), via: viaTunnel ? "tunnel" : "lan" };
-      saveSessions();
       log("Web: Gerät gekoppelt für", entry.pid);
-      return send(res, 200, { ok: true }, "application/json", { "Set-Cookie": `${COOKIE}=${token}; Path=/; Max-Age=${SESSION_MS / 1000}; HttpOnly${secure ? "; Secure" : ""}; SameSite=Lax` });
+      return send(res, 200, { ok: true }, "application/json", { "Set-Cookie": issueSession(entry.pid, req, viaTunnel, secure) });
+    }
+
+    if (p === "/api/signup") {
+      if (viaTunnel) return send(res, 403, { error: "Die Profilanlage ist nur im Heimnetz möglich" });
+      if (req.method === "GET") return send(res, 200, { open: true, first: !setup.ownerExists() });
+      if (req.method === "POST") {
+        while (signups.length && Date.now() - signups[0] > 3600000) signups.shift();
+        if (signups.length >= 5) return send(res, 429, { error: "Zu viele neue Profile in kurzer Zeit, bitte später noch einmal" });
+        const b = await readJsonBody(req);
+        const r = setup.signup(b.name);
+        if (!r.ok) return send(res, 400, { error: r.error });
+        signups.push(Date.now());
+        return send(res, 200, { ok: true, owner: r.owner }, "application/json", { "Set-Cookie": issueSession(r.id, req, viaTunnel, secure) });
+      }
     }
 
     const sess = sessionOf(req);
@@ -540,8 +559,21 @@ export function initWeb(ctx) {
       if (!c) return send(res, 404, { error: "Gespräch nicht gefunden" });
       return send(res, 200, { cid: c.id, title: c.title, messages: c.msgs.slice(-HIST_MAX), busy: c.busy, status: c.status, img: !!c.img, live: c.live });
     }
+    if (p === "/api/categories") return send(res, 200, { categories: categories.map(({ id, icon, label, desc }) => ({ id, icon, label, desc })) });
+    if (p === "/api/conv/category" && req.method === "POST") {
+      const b = await readJsonBody(req);
+      const c = convOf(b.id);
+      if (!c || c.id === SYS || !categoryOk(b.cat)) return send(res, 400, { error: "ungültig" });
+      if (c.busy) return send(res, 409, { error: "Das Gespräch arbeitet gerade, bitte später ändern" });
+      c.cat = b.cat;
+      await reloadSession(c.ch.sessionId);
+      saveIndex(h);
+      emitConvs(h);
+      return send(res, 200, { ok: true });
+    }
     if (p === "/api/conv" && req.method === "POST") {
-      const c = createConv(h);
+      const b = await readJsonBody(req).catch(() => ({}));
+      const c = createConv(h, b?.cat);
       return c ? send(res, 200, { id: c.id }) : send(res, 400, { error: "Zu viele Gespräche, bitte alte löschen" });
     }
     if (p === "/api/conv/rename" && req.method === "POST") {

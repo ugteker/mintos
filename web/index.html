@@ -66,6 +66,11 @@
     <input id="token" type="password" placeholder="Zugriffstoken" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
     <button type="submit" class="chip primary">Anmelden</button>
   </form>
+  <form id="signup-form" hidden autocomplete="off">
+    <p id="signup-msg" class="muted"></p>
+    <input id="signup-name" type="text" placeholder="Dein Name" maxlength="40" autocomplete="off" autocapitalize="words" spellcheck="false">
+    <button type="submit" class="chip primary">Profil anlegen</button>
+  </form>
   <p class="muted">Token per SSH erzeugen: <code>node ~/bot/web-pair.mjs &lt;profil&gt; --token</code><br>Oder in Signal <b>/web</b> schreiben und den Link öffnen.</p>
 </div>
 
