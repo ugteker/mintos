@@ -349,3 +349,7 @@ html, body { touch-action: manipulation; }
 .rm-subrow { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .rm-subrow .rm-stack { margin-right: 0; flex: none; }
 .rm-prev { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+/* iOS: Header-Text nicht vom Rand-Weichzeichner erfassen lassen */
+header { transform: translateZ(0); -webkit-transform: translateZ(0); isolation: isolate; }
+header .title, header .title > * { -webkit-backface-visibility: hidden; backface-visibility: hidden; }
