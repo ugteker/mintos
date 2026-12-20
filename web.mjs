@@ -156,7 +156,7 @@ export function initWeb(ctx) {
     for (const c of h.clients) { try { c.res.write(chunk); } catch { /* Verbindung weg */ } }
   };
   const convMeta = (c) => ({ id: c.id, title: c.title, updated: c.updated, busy: c.busy, sys: c.id === SYS });
-  const convList = (h) => [...h.convs.values()].filter((c) => c.id !== SYS || c.msgs.length).sort((a, b) => b.updated - a.updated).map(convMeta);
+  const convList = (h) => [...h.convs.values()].filter((c) => (c.id !== SYS || c.msgs.length) && !rooms.hiddenConv(h.pid, c.id)).sort((a, b) => b.updated - a.updated).map(convMeta);
   const emitConvs = (h) => emit(h, "convs", { convs: convList(h) });
 
   function newConv(h, id, title, created = Date.now()) {
@@ -385,7 +385,7 @@ export function initWeb(ctx) {
     const key = webKeyOf(me.id);
     const h = hubOf(key);
     if (!isFull(profileOf(key))) return reply("Dieses Profil darf die KI nicht nutzen.");
-    const cid = `d${createHash("sha1").update(`room:${room.id}`).digest("hex").slice(0, 9)}`;
+    const cid = room.src?.owner === me.id ? room.src.cid : `d${createHash("sha1").update(`room:${room.id}`).digest("hex").slice(0, 9)}`;
     const label = room.kind === "dm" ? others[0] : room.title;
     let c = h.convs.get(cid);
     if (!c) { c = newConv(h, cid, `🤝 mintos mit ${label}`); saveIndex(h); emitConvs(h); }
@@ -402,6 +402,7 @@ export function initWeb(ctx) {
   }
 
   const rooms = createRooms({
+    convsChanged: (pid) => { const k = webKeyOf(pid); if (k) emitConvs(hubOf(k)); },
     ai: roomAi,
     convMsgs: (pid, cid) => { const k = webKeyOf(pid); const c = k ? hubOf(k).convs.get(cid) : null; return c ? c.msgs.filter((m) => (m.role === "user" || m.role === "assistant") && (m.kind === "text" || !m.kind) && m.text && m.cid !== "sys").map((m) => ({ role: m.role, text: m.text, ts: m.ts })) : null; },
     botDir: BOT_DIR, send, readJsonBody, log, serveFile: (...a) => serveFile(...a), maxUpload: MAX_UPLOAD, mimeOf, safeName: (n) => safeName(n), canUpload: (pid) => { const q = profileOf(webKeyOf(pid)); return !!q && isFull(q); },

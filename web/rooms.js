@@ -11,6 +11,7 @@ async function rmLoad() {
   try {
     const r = await api("/api/rooms/list");
     if (r.ok) { const j = await r.json(); R.items = j.items; R.people = j.people; }
+    rmBar();
   } catch { /* offline */ }
   rmRenderList(); rmBadge();
 }
@@ -62,13 +63,25 @@ function rmRenderMsgs(force) {
   if (!R.msgs.length) box.append(el("div", "dm-day", `Noch keine Nachrichten in „${esc(R.info?.title ?? "")}“`));
   if (force || near) requestAnimationFrame(() => (scroller.scrollTop = scroller.scrollHeight));
 }
+const rmInitial = (n) => esc((n || "?").slice(0, 1).toUpperCase());
 function rmBar() {
   let bar = $("#rm-bar");
-  if (!bar) { bar = el("button", "rm-bar"); bar.id = "rm-bar"; bar.type = "button"; bar.onclick = rmInfo; $("#dm-list").before(bar); }
-  const i = R.info;
-  bar.hidden = !i;
-  if (!i) return;
-  bar.innerHTML = `<span>${i.kind === "group" ? "👥" : "💬"} ${esc(i.members.map((m) => (m.id === S.me.id ? "Du" : m.name)).join(", "))}${i.ai ? " · 🦉 mintos" : ""}</span><b>⋯</b>`;
+  if (!bar) { bar = el("div", "rm-bar"); bar.id = "rm-bar"; $("#scroll").before(bar); }
+  const i = S.room ? R.info : null;
+  bar.hidden = !(S.me?.full && R.people.length && (S.room ? i : true));
+  bar.innerHTML = "";
+  const buddies = el("button", "rm-buddies"); buddies.type = "button";
+  buddies.title = "Teilnehmer";
+  buddies.onclick = () => (S.room ? rmInfo() : rmPlus());
+  if (i) {
+    for (const m of i.members) buddies.append(el("span", `rm-av${m.id === S.me.id ? " me" : ""}`, rmInitial(m.name)));
+    if (i.ai) buddies.append(el("span", "rm-av ai", "🦉"));
+    buddies.append(el("span", "rm-names", esc(i.members.map((m) => (m.id === S.me.id ? "Du" : m.name)).join(", "))));
+  } else {
+    buddies.append(el("span", "rm-av me", rmInitial(S.me?.name)), el("span", "rm-av ai", "🦉"), el("span", "rm-names", "Nur du und mintos"));
+  }
+  const plus = el("button", "rm-plus", "＋ Einladen"); plus.type = "button"; plus.onclick = rmPlus;
+  bar.append(buddies, plus);
 }
 async function rmOpen(id) {
   const r = await api(`/api/rooms/history?room=${encodeURIComponent(id)}`);
@@ -104,15 +117,16 @@ function rmAiCard() {
   return c;
 }
 function rmLeave() {
-  if (!S.room) return;
-  S.room = null; R.id = null; R.info = null;
-  const box = $("#dm-list"); if (box) box.hidden = true;
-  const bar = $("#rm-bar"); if (bar) bar.hidden = true;
-  list.hidden = false;
-  input.placeholder = "Schreib mir etwas";
-  $(".hint").hidden = false;
-  $("#model-line").hidden = false;
-  rmRenderList();
+  if (S.room) {
+    S.room = null; R.id = null; R.info = null;
+    const box = $("#dm-list"); if (box) box.hidden = true;
+    list.hidden = false;
+    input.placeholder = "Schreib mir etwas";
+    $(".hint").hidden = false;
+    $("#model-line").hidden = false;
+    rmRenderList();
+  }
+  rmBar();
 }
 async function rmSend(text, files) {
   const r = await post("/api/rooms/send", { room: R.id, text, files }).catch(() => null);
@@ -139,6 +153,7 @@ function rmEvent(type, d) {
     return;
   }
   if (type === "rmread") { if (S.room && d.room === R.id) { R.reads[d.who] = d.ts; rmRenderMsgs(); } return; }
+  if (type === "rminvite") return rmInviteBanner(d);
   if (type === "rmmeta") { if (S.room && d.room === R.id) rmRefreshInfo(); rmLoad(); return; }
   if (type === "rm") {
     if (S.room && d.room === R.id && !R.msgs.some((x) => x.id === d.msg.id)) { R.msgs.push(d.msg); rmRenderMsgs(); if (d.msg.from !== S.me.id) rmMarkRead(); }
@@ -221,3 +236,96 @@ function rmNewGroup(conv) {
     sh.append(go);
   });
 }
+
+function rmInviteBanner(d) {
+  document.querySelector(".rm-invite")?.remove();
+  const b = el("button", "rm-invite", `✉️ <b>${esc(d.by)}</b> hat dich zu „${esc(d.title)}“ hinzugefügt<small>Tippen zum Öffnen</small>`);
+  b.type = "button";
+  b.onclick = () => { b.remove(); rmOpen(d.room); };
+  document.body.append(b);
+  setTimeout(() => b.remove(), 15000);
+  rmLoad();
+}
+
+// Einladen: Plus-Knopf und @Name
+const rmFirst = (n) => String(n).split(/\s+/)[0];
+function rmCandidates() {
+  const inRoom = new Set(S.room ? (R.info?.members ?? []).map((m) => m.id) : [S.me.id]);
+  return R.people.filter((q) => !inRoom.has(q.id));
+}
+async function rmInvite(people, h, plain) {
+  let room = S.room ? R.id : null;
+  for (const q of people) {
+    if (!room) {
+      const j = await rmCall("share", { conv: S.cur, person: q.id, history: h, title: S.cur ? (document.querySelector("#title-text")?.textContent || "KI-Gespräch") : "KI-Gespräch" });
+      if (!j) return false;
+      room = j.room;
+      if (j.existing) { const k = await rmCall("add", { room, person: q.id, history: h }); if (!k) return false; }
+    } else {
+      const j = await rmCall("add", { room, person: q.id, history: h });
+      if (!j) return false;
+      room = j.room;
+    }
+  }
+  await rmLoad();
+  if (S.room === room) await rmRefreshInfo(); else await rmOpen(room);
+  if (!plain) toast("Eingeladen");
+  return true;
+}
+function rmPlus() {
+  const free = rmCandidates();
+  openSheet((sh) => {
+    sh.append(el("h3", "", "Zu diesem Gespräch einladen"));
+    if (!free.length && !(S.room && !R.info?.ai)) sh.append(el("p", "sheet-sub", "Alle sind schon dabei."));
+    for (const q of free) {
+      sh.append(item("👤", q.name, S.room ? null : "Das Gespräch wird gemeinsam", () => rmHistoryChoice(`${q.name} einladen`, "Soll die Person den bisherigen Verlauf sehen?", (h) => rmInvite([q], h))));
+    }
+    if (S.room && !R.info?.ai) sh.append(item("🦉", "mintos", "Ruf ihn im Chat mit @mintos", () => rmHistoryChoice("mintos hinzufügen", "Soll mintos den bisherigen Verlauf kennen?", (h) => rmCall("ai", { room: R.id, on: true, history: h }))));
+  });
+}
+// @Name im Text: nicht anwesende Personen werden beim Senden eingeladen
+function rmInviteTargets(text) {
+  const free = rmCandidates();
+  const out = [];
+  for (const m of text.matchAll(/(^|\s)@([^\s@.,;:!?]+)/g)) {
+    const q = free.find((x) => rmFirst(x.name).toLowerCase() === m[2].toLowerCase());
+    if (q && !out.includes(q)) out.push(q);
+  }
+  return out;
+}
+function rmInviteThen(targets, text, restore, done) {
+  openSheet((sh) => {
+    const names = targets.map((q) => q.name).join(", ");
+    sh.append(el("h3", "", `${esc(names)} einladen?`), el("p", "sheet-sub", "Soll der bisherige Verlauf sichtbar sein?"),
+      item("📜", "Mit Verlauf", "Sieht auch alles, was bereits geschrieben wurde", async () => { closeSheet(); if (await rmInvite(targets, true, true)) done(); else restore(); }),
+      item("🆕", "Ohne Verlauf", "Sieht nur neue Nachrichten", async () => { closeSheet(); if (await rmInvite(targets, false, true)) done(); else restore(); }),
+      item("✖️", "Abbrechen", "Nachricht bleibt im Eingabefeld", () => { closeSheet(); restore(); }));
+  });
+}
+// Auswahl beim Tippen von @
+function rmMention() {
+  let box = $("#mention");
+  if (!box) { box = el("div"); box.id = "mention"; $("#composer").before(box); }
+  const m = input.value.slice(0, input.selectionStart ?? input.value.length).match(/(^|\s)@([^\s@]*)$/);
+  box.innerHTML = "";
+  if (!m || !S.me?.full) { box.hidden = true; return; }
+  const q = m[2].toLowerCase();
+  const inRoom = new Set(S.room ? (R.info?.members ?? []).map((x) => x.id) : []);
+  const opts = [];
+  if (S.room && R.info?.ai) opts.push({ name: "mintos", sub: "KI rufen" });
+  for (const p of R.people) opts.push({ name: rmFirst(p.name), sub: inRoom.has(p.id) ? "im Gespräch" : "einladen" });
+  const hit = opts.filter((o) => o.name.toLowerCase().startsWith(q));
+  if (!hit.length) { box.hidden = true; return; }
+  for (const o of hit) {
+    const b = el("button", "", `<b>@${esc(o.name)}</b><small>${esc(o.sub)}</small>`); b.type = "button";
+    b.onmousedown = (e) => e.preventDefault();
+    b.onclick = () => {
+      const pos = input.selectionStart, before = input.value.slice(0, pos).replace(/@[^\s@]*$/, `@${o.name} `);
+      input.value = before + input.value.slice(pos); input.setSelectionRange(before.length, before.length); input.focus(); autosize(); box.hidden = true;
+    };
+    box.append(b);
+  }
+  box.hidden = false;
+}
+input.addEventListener("input", rmMention);
+input.addEventListener("blur", () => setTimeout(() => { const b = $("#mention"); if (b) b.hidden = true; }, 150));

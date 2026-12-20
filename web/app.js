@@ -323,7 +323,9 @@ $("#composer").addEventListener("submit", (e) => {
   e.preventDefault();
   const text = input.value.trim();
   if (!text && !S.uploads.length) { if (S.busy) send("/stop"); return; }
+  const inv = S.me?.full ? rmInviteTargets(text) : [];
   input.value = ""; autosize();
+  if (inv.length) return rmInviteThen(inv, text, () => { input.value = text; autosize(); }, () => send(text));
   send(text);
 });
 function autosize() { input.style.height = "auto"; input.style.height = `${Math.min(input.scrollHeight, window.innerHeight * 0.4)}px`; updateSend(); }
@@ -504,7 +506,7 @@ $("#model-line").onclick = () => modelSheet();
 $("#btn-menu").onclick = () => openSheet((sh) => {
   sh.append(
     item("🧭", "Menü mit Aktionen", "Was kann ich für dich tun?", () => { closeSheet(); send("menü"); }),
-    ...(S.room ? [] : [item("👥", "Mit Person teilen …", "Gemeinsamen Raum mit diesem Gespräch anlegen", () => { closeSheet(); rmNewGroup(S.cur); })]),
+    item("👥", "Person einladen …", "Dieses Gespräch gemeinsam nutzen", () => { closeSheet(); rmPlus(); }),
     item("🧹", "Dieses Gespräch leeren", "Verlauf und KI-Gedächtnis dieses Gesprächs vergessen", () => { closeSheet(); if (confirm("Dieses Gespräch leeren?")) send("/neu"); }),
     el("hr"),
     item("🚪", "Dieses Gerät abmelden", null, async () => { closeSheet(); await post("/api/logout").catch(() => {}); location.reload(); }),

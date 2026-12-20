@@ -320,3 +320,16 @@ html, body { touch-action: manipulation; }
 .rm-in { width: 100%; padding: 10px 12px; margin: 6px 0; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--fg); font: inherit; box-sizing: border-box; }
 .rm-chk { display: block; padding: 8px 4px; }
 .sheet-sub { color: var(--muted); font-size: 13px; margin: 0 0 8px; }
+.rm-bar { gap: 10px; }
+.rm-buddies { display: flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; min-width: 0; padding: 0; }
+.rm-av { width: 26px; height: 26px; border-radius: 50%; background: var(--bubble); color: var(--fg); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; flex: none; }
+.rm-av.me { background: var(--accent); color: var(--accent-fg); }
+.rm-names { margin-left: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rm-plus { border: 1px solid var(--line); background: var(--card); color: var(--accent); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 13px; cursor: pointer; flex: none; }
+.rm-invite { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 60; background: var(--card); color: var(--fg); border: 1px solid var(--accent); border-radius: 14px; padding: 10px 16px; box-shadow: 0 6px 24px rgba(0,0,0,.25); font: inherit; text-align: left; max-width: 92vw; cursor: pointer; }
+.rm-invite small { display: block; color: var(--muted); font-size: 12px; }
+#mention { display: flex; flex-direction: column; max-width: 760px; margin: 0 auto 6px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+#mention[hidden] { display: none; }
+#mention button { display: flex; justify-content: space-between; border: 0; background: none; color: var(--fg); padding: 8px 12px; font: inherit; cursor: pointer; text-align: left; }
+#mention button:hover { background: var(--bubble); }
+#mention small { color: var(--muted); }

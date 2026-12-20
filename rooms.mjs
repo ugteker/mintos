@@ -13,7 +13,7 @@ const RID = /^(dm|g)-[a-f0-9]{8,12}$/;
 const FID = /^\d{10,}-[\w.\-]{1,80}$/;
 const AI = /^@(mintos|ki|assistent)\b[\s,:]*([\s\S]*)$/i;
 
-export function createRooms({ botDir, send, readJsonBody, webProfiles, hubFor, notify, log, serveFile, maxUpload, mimeOf, safeName, canUpload, ai, convMsgs }) {
+export function createRooms({ convsChanged = () => {}, botDir, send, readJsonBody, webProfiles, hubFor, notify, log, serveFile, maxUpload, mimeOf, safeName, canUpload, ai, convMsgs }) {
   const dir = join(botDir, "web-rooms");
   mkdirSync(join(dir, "files"), { recursive: true, mode: 0o700 });
   const rooms = new Map();
@@ -38,6 +38,7 @@ export function createRooms({ botDir, send, readJsonBody, webProfiles, hubFor, n
     try { const r = JSON.parse(readFileSync(join(dir, f), "utf8")); if (RID.test(r.id) && r.members) rooms.set(r.id, r); } catch (e) { log("Raum lesen:", f, e?.message ?? e); }
   }
 
+  const hiddenConv = (pid, cid) => [...rooms.values()].some((r) => r.src?.owner === pid && r.src.cid === cid && r.members[pid]);
   const people = () => webProfiles();
   const nameOf = (pid) => people().find((q) => q.id === pid)?.name ?? pid;
   const hasPerson = (pid) => people().some((q) => q.id === pid);
@@ -79,7 +80,7 @@ export function createRooms({ botDir, send, readJsonBody, webProfiles, hubFor, n
     for (const r of rooms.values()) {
       if (r.kind !== "group" || !r.members[me]) continue;
       const last = seen(r, me).at(-1);
-      items.push({ id: r.id, kind: "group", title: r.title, members: Object.keys(r.members).map(nameOf), last: last ? { text: `${last.from === me ? "Du" : last.from === "mintos" ? "mintos" : last.from === "system" ? "" : nameOf(last.from)}${last.from === "system" ? "" : ": "}${preview(last)}`, ts: last.ts } : null, unread: unreadOf(r, me), ai: !!r.ai });
+      items.push({ id: r.id, kind: "group", title: r.title, members: Object.keys(r.members).map(nameOf), last: last ? { text: `${last.from === me ? "Du" : last.from === "mintos" ? "mintos" : last.from === "system" ? "" : nameOf(last.from)}${last.from === "system" ? "" : ": "}${preview(last)}`, ts: last.ts } : null, unread: unreadOf(r, me) || ((r.members[me].read ?? 0) === 0 ? 1 : 0), ai: !!r.ai });
     }
     return items.sort((a, b) => (b.last?.ts ?? 0) - (a.last?.ts ?? 0) || a.title.localeCompare(b.title));
   }
@@ -107,6 +108,12 @@ export function createRooms({ botDir, send, readJsonBody, webProfiles, hubFor, n
       Promise.resolve(notify(pid, title ?? who, title ? `${who}: ${body}` : body, `rm-${r.id}`)).catch(() => {});
     }
   };
+  function invite(r, by, pids) {
+    for (const pid of pids) {
+      emitTo(pid, "rminvite", { room: r.id, by: nameOf(by), title: r.kind === "dm" ? nameOf(by) : r.title });
+      Promise.resolve(notify(pid, "Neue Einladung", `${nameOf(by)} hat dich zu „${r.title || nameOf(by)}“ hinzugefügt`, `rm-${r.id}`)).catch(() => {});
+    }
+  }
   const system = (r, text) => { const m = addMsg(r, { from: "system", text }); save(r); emitMembers(r, "rm", { room: r.id, msg: m }); return m; };
 
   async function runAi(me, r, question) {
@@ -151,7 +158,28 @@ export function createRooms({ botDir, send, readJsonBody, webProfiles, hubFor, n
       return send(res, 200, { info: infoOf(r, me.id), messages: seen(r, me.id).slice(-200), reads });
     }
     if (p === "/api/rooms/read") {
-      const r = roomOf(body.room);
+      if (p === "/api/rooms/share" && req.method === "POST") {
+      const cid = String(body.conv ?? "");
+      const pid = String(body.person ?? "");
+      if (!PID.test(pid) || pid === me.id || !hasPerson(pid)) return send(res, 400, { error: "Person nicht verfügbar" });
+      const hist = convMsgs(me.id, cid);
+      if (!hist) return send(res, 404, { error: "Gespräch nicht gefunden" });
+      const ex = [...rooms.values()].find((x) => x.src?.owner === me.id && x.src.cid === cid && x.members[me.id]);
+      if (ex) return send(res, 200, { ok: true, room: ex.id, existing: true });
+      const now = Date.now();
+      const share = !!body.history;
+      const r = { id: `g-${randomBytes(5).toString("hex")}`, kind: "group", title: String(body.title ?? "KI-Gespräch").slice(0, 60), creator: me.id, created: now, src: { owner: me.id, cid },
+        members: { [me.id]: { since: 0, read: now }, [pid]: { since: share ? 0 : now, read: 0 } }, ai: { since: share ? 0 : now }, msgs: [] };
+      if (share) copyIn(r, hist.map((c) => (c.role === "user" ? { from: me.id, text: c.text, ts: c.ts } : { from: "mintos", via: me.id, text: c.text, ts: c.ts })));
+      rooms.set(r.id, r);
+      invite(r, me.id, [pid]);
+      system(r, `${me.name} hat ${nameOf(pid)} zu diesem Gespräch eingeladen${share ? " und den bisherigen Verlauf geteilt" : ""}.`);
+      meta(r);
+      convsChanged(me.id);
+      return send(res, 200, { ok: true, room: r.id });
+    }
+
+    const r = roomOf(body.room);
       if (!r) return send(res, 404, { error: "Gespräch nicht gefunden" });
       const last = seen(r, me.id).at(-1);
       if (last && (r.members[me.id].read ?? 0) < last.ts) {
@@ -226,6 +254,7 @@ export function createRooms({ botDir, send, readJsonBody, webProfiles, hubFor, n
         copyIn(r, list);
       }
       rooms.set(r.id, r);
+      invite(r, me.id, ids);
       system(r, `${me.name} hat die Gruppe erstellt${body.history && body.conv ? " und den bisherigen Verlauf geteilt" : ""}.`);
       meta(r);
       return send(res, 200, { ok: true, room: r.id });
@@ -247,6 +276,7 @@ export function createRooms({ botDir, send, readJsonBody, webProfiles, hubFor, n
       }
       if (Object.keys(r.members).length >= MAX_MEMBERS) return send(res, 400, { error: `Höchstens ${MAX_MEMBERS} Teilnehmer` });
       r.members[pid] = { since: share ? 0 : now, read: 0 };
+      invite(r, me.id, [pid]);
       system(r, `${me.name} hat ${nameOf(pid)} hinzugefügt${share ? " (sieht den bisherigen Verlauf)" : ""}.`);
       meta(r);
       return send(res, 200, { ok: true, room: r.id });
@@ -284,5 +314,5 @@ export function createRooms({ botDir, send, readJsonBody, webProfiles, hubFor, n
     }
     return send(res, 404, { error: "unbekannt" });
   }
-  return { handle, total };
+  return { handle, total, hiddenConv };
 }
