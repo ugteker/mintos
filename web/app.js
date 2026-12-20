@@ -207,6 +207,7 @@ function updateSend() {
 function onEvent(type, d) {
   if (type.startsWith("rm")) return rmEvent(type, d);
   if (type === "convs") { S.convs = d.convs; renderDrawer(); updateTitle(); return; }
+  if (type === "used") { const c = S.convs?.find((x) => x.id === d.cid); if (c) c.used = d.used; if (d.cid === S.cur) updateTitle(); return; }
   if (type === "model") { S.me.model = d.model; S.me.modelName = d.modelName; updateTitle(); return; }
   if (type === "convdel") {
     S.unread.delete(d.cid);
@@ -304,7 +305,8 @@ function updateTitle() {
   if (S.room) { const n = R.info?.title ?? ""; $("#title-text").textContent = n; document.title = `${n} – mintos`; return; }
   const c = curConv();
   $("#title-text").textContent = c ? c.title : "mintos";
-  $("#model-line").textContent = S.me?.modelName ?? "";
+  const used = S.convs?.find((c) => c.id === S.cur)?.used;
+  $("#model-line").textContent = (S.me?.modelName ?? "") + (S.me?.model === "auto" && used ? ` · ${used}` : "");
   document.title = c && c.title !== "Neues Gespräch" ? `${c.title} – mintos` : "mintos";
 }
 
@@ -324,7 +326,7 @@ function connect() {
     } catch { /* wird beim nächsten Verbinden erneut versucht */ }
     sendVis();
   });
-  for (const t of ["msg", "upd", "del", "status", "live", "reset", "convs", "model", "convdel", "rm", "rmread", "rmmeta", "rmai", "rminvite"]) es.addEventListener(t, (e) => onEvent(t, JSON.parse(e.data)));
+  for (const t of ["msg", "upd", "del", "status", "live", "reset", "convs", "model", "used", "convdel", "rm", "rmread", "rmmeta", "rmai", "rminvite"]) es.addEventListener(t, (e) => onEvent(t, JSON.parse(e.data)));
   es.onerror = () => { if (!S.offline) { S.offline = true; toast("Verbindung unterbrochen, verbinde neu…"); } if (es.readyState === EventSource.CLOSED) api("/api/me").then(() => setTimeout(connect, 1500)).catch(() => {}); };
 }
 const sendVis = () => S.client && post("/api/vis", { client: S.client, visible: document.visibilityState === "visible" }).catch(() => {});

@@ -159,7 +159,7 @@ export function initWeb(ctx) {
     const chunk = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
     for (const c of h.clients) { try { c.res.write(chunk); } catch { /* Verbindung weg */ } }
   };
-  const convMeta = (c) => ({ id: c.id, title: c.title, updated: c.updated, busy: c.busy, sys: c.id === SYS, cat: c.cat ?? "allgemein" });
+  const convMeta = (c) => ({ id: c.id, title: c.title, updated: c.updated, busy: c.busy, sys: c.id === SYS, cat: c.cat ?? "allgemein", used: c.used ?? null });
   const convList = (h) => [...h.convs.values()].filter((c) => (c.id !== SYS || c.msgs.length) && !rooms.hiddenConv(h.pid, c.id)).sort((a, b) => b.updated - a.updated).map(convMeta);
   const emitConvs = (h) => emit(h, "convs", { convs: convList(h) });
 
@@ -285,6 +285,12 @@ export function initWeb(ctx) {
           case "assistant.reasoning_delta":
             if (c.status !== "Ich denke nach") { c.status = "Ich denke nach"; setStatus(h, c); }
             break;
+          case "assistant.usage": {
+            const it = String(ev.data?.interactionType ?? "");
+            const nm = ev.data?.modelDisplayName || ev.data?.model;
+            if (nm && !/compaction|background|sampling/.test(it) && c.used !== nm) { c.used = nm; emit(h, "used", { cid: c.id, used: nm }); }
+            break;
+          }
           case "assistant.message":
             c.live = ""; c.liveId = null;
             emit(h, "live", { cid: c.id, text: "" });
