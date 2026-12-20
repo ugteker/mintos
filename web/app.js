@@ -339,8 +339,8 @@ function renderPending() {
   });
   updateSend();
 }
-$("#file").addEventListener("change", async (e) => {
-  for (const f of [...e.target.files]) {
+async function uploadFiles(files) {
+  for (const f of files) {
     const u = { name: f.name, up: true };
     S.uploads.push(u); S.uploading++; renderPending();
     try {
@@ -353,8 +353,39 @@ $("#file").addEventListener("change", async (e) => {
     }
     S.uploading--; renderPending();
   }
+}
+$("#file").addEventListener("change", async (e) => {
+  const fs = [...e.target.files];
   e.target.value = "";
+  await uploadFiles(fs);
 });
+
+// Dateien per Drag & Drop oder Einfügen (Strg+V)
+{
+  const drop = el("div", "drop-overlay");
+  drop.innerHTML = "<div><b>Dateien hier ablegen</b><span>Sie werden an die Nachricht angehängt</span></div>";
+  drop.hidden = true;
+  document.body.append(drop);
+  let depth = 0;
+  const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes("Files");
+  const ok = () => S.me?.full && !$("#app").hidden && $("#sheet").hidden;
+  addEventListener("dragenter", (e) => { if (!hasFiles(e) || !ok()) return; e.preventDefault(); depth++; drop.hidden = false; });
+  addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
+  addEventListener("dragleave", (e) => { if (!hasFiles(e)) return; depth = Math.max(0, depth - 1); if (!depth) drop.hidden = true; });
+  addEventListener("drop", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); depth = 0; drop.hidden = true;
+    if (!ok()) return;
+    const fs = [...e.dataTransfer.files];
+    if (fs.length) uploadFiles(fs);
+  });
+  addEventListener("paste", (e) => {
+    const fs = [...(e.clipboardData?.files ?? [])];
+    if (!fs.length || !ok()) return;
+    e.preventDefault();
+    uploadFiles(fs.map((f) => (f.name && f.name !== "image.png" ? f : new File([f], `Einfuegung-${Date.now()}.${(f.type.split("/")[1] || "png").replace("jpeg", "jpg")}`, { type: f.type }))));
+  });
+}
 
 // ---- Gespräche (Seitenleiste) ----
 const wide = matchMedia("(min-width: 900px)");
