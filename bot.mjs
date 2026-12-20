@@ -2827,7 +2827,8 @@ function sgReceiveAttachments(list, key) {
 function webPairCommand(ch) {
   const wk = profileOf(ch.key).keys?.find((k) => k.startsWith("wb:"));
   if (!webApi || !wk) return ch.sendText("Für dein Profil ist der Web-Kanal nicht eingerichtet.");
-  return ch.sendText(`🔗 Kopplungslink (15 Minuten, einmal gültig). Öffne ihn auf dem Gerät, das gekoppelt werden soll, im WireGuard-Netz oder Heimnetz:\n${webApi.pairLink(wk)}`);
+  const l = webApi.pairLinks(wk);
+  return ch.sendText(`🔗 Kopplungslink (15 Minuten, nur einmal gültig, entweder Heim oder Remote benutzen).\n\n🏠 Heimnetz/WireGuard:\n${l.home}` + (l.remote ? `\n\n🌐 Remote (ngrok):\n${l.remote}` : ""));
 }
 
 function sgIncoming(ev) {

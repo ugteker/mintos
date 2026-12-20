@@ -808,6 +808,7 @@ export function initWeb(ctx) {
   return {
     sendText: (key, text) => sysCh(key).sendText(text),
     sendFile: (key, path) => sysCh(key).sendFile(path),
+    pairLinks: (key) => { const code = createPairCode(pidOfKey(key)); return { home: `${PUBLIC_URL}/#pair=${code}`, remote: tunnel.url() ? `${tunnel.url()}/#pair=${code}` : null }; },
     pairLink: (key) => `${PUBLIC_URL}/#pair=${createPairCode(pidOfKey(key))}`,
     caUrl: `http://${PUBLIC_HOST}:${CA_PORT}/`,
   };
