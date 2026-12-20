@@ -217,6 +217,14 @@ function wzTunnel() {
   const t = WZ.state.tunnel;
   const body = el("div");
   body.append(wzHelpBox("tunnel"));
+  const guide = el("div", "wz-guide");
+  guide.innerHTML = `<h4>So geht's – 4 Schritte</h4><ol>
+    <li><b>Konto anlegen:</b> auf <b>dashboard.ngrok.com</b> kostenlos registrieren.</li>
+    <li><b>Authtoken kopieren:</b> im Dashboard unter „Your Authtoken“ (Getting Started → Your Authtoken) und unten eintragen.</li>
+    <li><b>Feste Adresse (empfohlen):</b> im Dashboard unter „Domains“ eine kostenlose Domain anlegen (z. B. <i>name.ngrok-free.app</i>) und unten eintragen. Ohne feste Domain ändert sich die Adresse bei jedem Neustart.</li>
+    <li><b>Aktivieren:</b> Du musst in ngrok <b>nichts freigeben oder einstellen</b>. Der Bot startet ngrok selbst und leitet auf seinen internen Port <b>8081</b> (nur lokal, nur für den Tunnel). Die Fritzbox bleibt unverändert.</li></ol>
+  <p class="wz-note">Danach: Kopplungslink für ein Gerät unterwegs zu Hause erzeugen („Personen“ → „Link für unterwegs (ngrok)“). Diese Einrichtungsseite bleibt über die öffentliche Adresse gesperrt.</p>`;
+  body.append(guide);
   const status = t.running ? `🟢 Aktiv: ${t.url}` : t.enabled ? `🟡 Wird gestartet …${t.error ? " (" + t.error + ")" : ""}` : "⚪ Aus";
   body.append(el("div", "wz-homebox", `<span>🌐</span><b>${esc(status)}</b>`));
   if (t.running) {
