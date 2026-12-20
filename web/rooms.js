@@ -101,7 +101,7 @@ function rmBar() {
     if (all.length > 3) box.append(el("span", "rm-av more", `+${all.length - 3}`));
     box.onclick = rmInfo;
   } else {
-    box.append(el("span", "rm-av plus", "＋"));
+    box.append(el("span", "rm-av me", rmInitial(S.me?.name)), el("span", "rm-av ai", "🦉"), el("span", "rm-av plus", "＋"));
     box.onclick = rmPlus;
   }
   box.title = "Teilnehmer / Einladen";
@@ -211,6 +211,7 @@ function rmInfo() {
       }
       sh.append(row);
     }
+    if (i.ai) sh.append(item("🦉", "mintos", i.ai.fresh ? "KI · kennt nur Nachrichten ab Beitritt" : "KI · kennt den ganzen Verlauf", null));
     sh.append(el("hr"));
     const free = R.people.filter((q) => !i.members.some((m) => m.id === q.id));
     if (free.length) sh.append(item("➕", "Person hinzufügen", i.kind === "dm" ? "Aus dem Chat wird eine Gruppe" : null, () => rmPickPerson(free)));
@@ -299,6 +300,7 @@ function rmPlus() {
   const free = rmCandidates();
   openSheet((sh) => {
     sh.append(el("h3", "", "Zu diesem Gespräch einladen"));
+    if (!S.room) sh.append(item("🙂", `${S.me.name} (du)`, null, null), item("🦉", "mintos", "KI", null));
     if (!free.length && !(S.room && !R.info?.ai)) sh.append(el("p", "sheet-sub", "Alle sind schon dabei."));
     for (const q of free) {
       sh.append(item("👤", q.name, S.room ? null : "Das Gespräch wird gemeinsam", () => rmHistoryChoice(`${q.name} einladen`, "Soll die Person den bisherigen Verlauf sehen?", (h) => rmInvite([q], h))));
