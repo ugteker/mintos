@@ -1395,7 +1395,7 @@ const botInfoTool = defineTool("bot_info", {
     if (w === "status" || w === "alles") {
       const up = Math.round(process.uptime() / 60);
       out.status = {
-        modell: loadSettings().model ?? "auto",
+        modell: modelFor(key),
         admin_modus: fullActive(key) ? `aktiv bis ${hhmm(fullMode.until)}` : "nicht aktiv",
         laufzeit_minuten: up,
         laufende_aufgaben: running.has(curCh()?.sessionId) ? 1 : 0,
@@ -1473,6 +1473,11 @@ const client = new CopilotClient({ mode: "coding-agent" });
 await client.start();
 
 const SETTINGS_FILE = join(BOT_DIR, "settings.json");
+// Modell pro Person (settings.models[<profil-id>]), sonst globaler Standard
+const modelFor = (key) => {
+  const s = loadSettings();
+  try { return s.models?.[pid(profileOf(key))] ?? s.model ?? "auto"; } catch { return s.model ?? "auto"; }
+};
 const loadSettings = () => { try { return { model: "auto", ...JSON.parse(readFileSync(SETTINGS_FILE, "utf8")) }; } catch { return { model: "auto" }; } };
 const saveSettings = (s) => writeFileSync(SETTINGS_FILE, JSON.stringify(s), { mode: 0o600 });
 
@@ -1568,7 +1573,7 @@ async function getSession(ch) {
   sc.ch = ch;
   sessCtx.set(id, sc);
   const permissions = { onRequest: (req, inv) => als.run(sc, () => onRequest(req, inv)) };
-  const model = loadSettings().model;
+  const model = modelFor(ch.key);
   const prof = profileOf(ch.key);
   const owner = isFull(prof);
   const myTools = (owner ? tools : tools.filter((t) => (prof.tools ?? GUEST_TOOLS).includes(t.name)))
@@ -1940,7 +1945,7 @@ const modelPick = new Map();
 
 async function modelMenu(ch) {
   const models = (await getModels()).slice(0, 10);
-  const current = loadSettings().model;
+  const current = modelFor(ch.key);
   const map = new Map();
   const labels = models.map((m) => {
     const l = `${m.id === current ? "✓ " : ""}${m.name}`.slice(0, 40);
@@ -1958,7 +1963,7 @@ async function modelPicked(ch, text) {
   const m = p && p.until > Date.now() ? p.map.get(String(text).trim()) : null;
   if (!m) return false;
   modelPick.delete(ch.key);
-  await enqueue(() => applyModel(m));
+  await enqueue(() => applyModel(m, ch.key));
   cmdNote(ch.key, `Modell auf „${m.name}“ gewechselt`);
   await ch.sendText(`✅ Modell: ${m.name}`);
   return true;
@@ -2010,7 +2015,7 @@ function cmdNoteText(key) {
   const l = cmdNotes.get(key);
   cmdNotes.delete(key);
   let model = "";
-  try { model = `Aktuelles Modell: ${loadSettings().model ?? "Auto"}. `; } catch { /* ignorieren */ }
+  try { model = `Aktuelles Modell: ${modelFor(key)}. `; } catch { /* ignorieren */ }
   return `[Bot-Status: ${model}${l?.length ? `Seit deiner letzten Antwort hat der Nutzer per Befehl/Taste Folgendes ausgelöst: ${l.join("; ")}. ` : ""}Diese Meldungen stammen vom Bot, nicht von dir. Für Status, Profil, Befehle und Werkzeuge nutze das Werkzeug bot_info, statt zu raten.] `;
 }
 
@@ -2105,10 +2110,14 @@ async function getModels() {
   return modelList;
 }
 
-// Modellwahl gilt für alle Kanäle und laufenden Sessions
-async function applyModel(m) {
-  saveSettings({ ...loadSettings(), model: m.id });
+// Modellwahl gilt für die Person des Schlüssels (alle ihre Kanäle und Sitzungen); ohne Schlüssel global
+async function applyModel(m, key) {
+  const s0 = loadSettings();
+  const who = key ? pid(profileOf(key)) : null;
+  if (who) saveSettings({ ...s0, models: { ...(s0.models ?? {}), [who]: m.id } });
+  else saveSettings({ ...s0, model: m.id });
   for (const [id, s] of sessions) {
+    if (who) { const k = sessCtx.get(id)?.ch?.key; if (!k || pid(profileOf(k)) !== who) continue; }
     try {
       let r = await s.switchModel(m.id);
       if (r?.status === "confirmation_required") r = await s.switchModel(m.id, { compactionDecision: "compact" });
@@ -2755,11 +2764,11 @@ async function sendVoiceTo(key, raw, { direct = false, name = "Briefing" } = {})
 
 async function sgModelCommand(ch, arg) {
   const models = await getModels();
-  const current = loadSettings().model;
+  const current = modelFor(ch.key);
   if (arg) {
     const m = models[Number(arg) - 1];
     if (!m) return ch.sendText("Ungültige Nummer. /modell zeigt die Liste.");
-    await enqueue(() => applyModel(m));
+    await enqueue(() => applyModel(m, ch.key));
     cmdNote(ch.key, `Modell auf „${m.name}“ gewechselt`);
     return ch.sendText(`✅ Modell: ${m.name}`);
   }
@@ -2888,7 +2897,7 @@ if (TG_ON) bot.api.setMyCommands([
 try {
   webApi = initWeb({
     log, profileOf, profDir, isFull, loadProfiles, handle, sendMenu, stopCommand, resetSession, fullModeCommand, watchdogCommand,
-    modelCommand: sgModelCommand, dropSession, getModels, getQuota: async () => (await client.rpc.account.getQuota({})).quotaSnapshots, applyModel, cmdNote, loadSettings, enqueue, isMenuWord, MAX_UPLOAD, env,
+    modelCommand: sgModelCommand, dropSession, modelFor, getModels, getQuota: async () => (await client.rpc.account.getQuota({})).quotaSnapshots, applyModel, cmdNote, loadSettings, enqueue, isMenuWord, MAX_UPLOAD, env,
   });
 } catch (e) { log("Web-Kanal:", e?.message ?? e); }
 if (SIGNAL_ALLOWED.length) sgListen();

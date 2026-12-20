@@ -106,7 +106,7 @@ const isPrivateIp = (ip) => {
 
 export function initWeb(ctx) {
   const { log, profileOf, profDir, isFull, loadProfiles, handle, sendMenu, stopCommand, resetSession, fullModeCommand, watchdogCommand,
-    modelCommand, dropSession, getModels, getQuota, applyModel, cmdNote, loadSettings, enqueue, isMenuWord, MAX_UPLOAD, env } = ctx;
+    modelCommand, dropSession, getModels, getQuota, applyModel, modelFor, cmdNote, loadSettings, enqueue, isMenuWord, MAX_UPLOAD, env } = ctx;
   const PORT = Number(env.WEB_PORT || 8443);
   const CA_PORT = Number(env.WEB_CA_PORT || 8089);
   const PUBLIC_HOST = env.WEB_HOST || "192.168.1.68";
@@ -510,7 +510,7 @@ export function initWeb(ctx) {
     }
     if (p.startsWith("/api/rooms/")) return rooms.handle(p, req, res, url, { id: prof.id, name: prof.name });
     if (p.startsWith("/api/setup/")) return setup.handle(p, req, res, prof, sess);
-    if (p === "/api/me") return send(res, 200, { name: prof.name, id: prof.id, full: isFull(prof), owner: prof.role === "owner", setupDone: !!prof.setup_done, dmUnread: rooms.total(prof.id), ...(await modelInfo()) });
+    if (p === "/api/me") return send(res, 200, { name: prof.name, id: prof.id, full: isFull(prof), owner: prof.role === "owner", setupDone: !!prof.setup_done, dmUnread: rooms.total(prof.id), ...(await modelInfo(h.key)) });
     if (p === "/api/logout" && req.method === "POST") {
       delete sessions[sha(sess.token)];
       saveSessions();
@@ -611,15 +611,15 @@ export function initWeb(ctx) {
     }
 
     if (p === "/api/models") {
-      try { return send(res, 200, { current: loadSettings().model ?? "auto", models: await getModels() }); } catch { return send(res, 502, { error: "Modellliste nicht verfügbar" }); }
+      try { return send(res, 200, { current: modelFor(h.key), models: await getModels() }); } catch { return send(res, 502, { error: "Modellliste nicht verfügbar" }); }
     }
     if (p === "/api/model" && req.method === "POST") {
       const b = await readJsonBody(req);
       const m = (await getModels()).find((x) => x.id === b.id);
       if (!m) return send(res, 400, { error: "unbekanntes Modell" });
-      await enqueue(() => applyModel(m));
+      await enqueue(() => applyModel(m, h.key));
       cmdNote(h.key, `Modell auf „${m.name}“ gewechselt`);
-      emit(h, "model", await modelInfo());
+      emit(h, "model", await modelInfo(h.key));
       return send(res, 200, { ok: true, current: m.id });
     }
 
@@ -711,8 +711,8 @@ export function initWeb(ctx) {
     return send(res, 404, { error: "nicht gefunden" });
   }
 
-  async function modelInfo() {
-    const id = loadSettings().model ?? "auto";
+  async function modelInfo(key) {
+    const id = modelFor(key);
     let name = id === "auto" ? "Auto" : id;
     try { name = (await getModels()).find((m) => m.id === id)?.name ?? name; } catch { /* ID als Name */ }
     return { model: id, modelName: name };
