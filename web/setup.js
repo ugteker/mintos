@@ -224,28 +224,9 @@ function wzTunnel() {
     <li><b>Feste Adresse (empfohlen):</b> im Dashboard unter „Domains“ eine kostenlose Domain anlegen (z. B. <i>name.ngrok-free.app</i>) und unten eintragen. Ohne feste Domain ändert sich die Adresse bei jedem Neustart.</li>
     <li><b>Aktivieren:</b> Du musst in ngrok <b>nichts freigeben oder einstellen</b>. Der Bot startet ngrok selbst und leitet auf seinen internen Port <b>8081</b> (nur lokal, nur für den Tunnel). Die Fritzbox bleibt unverändert.</li></ol>
   <p class="wz-note">Danach: Kopplungslink für ein Gerät unterwegs zu Hause erzeugen („Personen“ → „Link für unterwegs (ngrok)“). Diese Einrichtungsseite bleibt über die öffentliche Adresse gesperrt.</p>`;
-  body.append(guide);
+  if (t.running) { const d = el("details"); d.append(el("summary", "", "Anleitung anzeigen")); d.append(guide); body.append(d); } else body.append(guide);
   const status = t.running ? `🟢 Aktiv: ${t.url}` : t.enabled ? `🟡 Wird gestartet …${t.error ? " (" + t.error + ")" : ""}` : "⚪ Aus";
   body.append(el("div", "wz-homebox", `<span>🌐</span><b>${esc(status)}</b>`));
-  if (t.running) {
-    const link = el("input"); link.readOnly = true; link.value = t.url; link.onfocus = () => link.select(); body.append(link);
-  }
-  if (t.running) {
-    const pairBox = el("div", "wz-pairbox");
-    const mk = wzBtn("Kopplungslink für ein Gerät unterwegs erzeugen", async () => {
-      const r = await post("/api/setup/pair", { id: WZ.state.me.id, origin: t.url });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) return toast(j.error || "Fehler");
-      pairBox.innerHTML = "";
-      const qr = el("div", "qr-box"); qr.innerHTML = j.svg;
-      const link = el("input"); link.readOnly = true; link.value = j.link; link.onfocus = () => link.select();
-      const cp = wzBtn("Link kopieren", () => copy(j.link).then(() => toast("Kopiert")), "ghost");
-      pairBox.append(qr, link, cp, el("p", "wz-note", "Gilt nur 15 Minuten und einmal. Mit „Neu erzeugen“ bekommst du einen frischen Code."));
-      mk.textContent = "Neu erzeugen";
-    }, "ghost");
-    pairBox.append(mk);
-    body.append(pairBox);
-  }
   body.append(wzField(t.hasToken ? "Authtoken (gespeichert – nur zum Ändern eintragen)" : "ngrok-Authtoken", "wz-ntok", { type: "password" }));
   body.append(wzField("Feste Domain (optional)", "wz-ndom", { value: t.domain, ph: "z. B. name.ngrok-free.app" }));
   const on = wzBtn(t.enabled ? "Speichern & neu starten" : "Aktivieren", async () => {
@@ -258,7 +239,28 @@ function wzTunnel() {
     if (r.ok) { await wzLoad(); wzTunnel(); } else toast("Fehler");
   }, "ghost"));
   foot.append(wzBtn("Zurück zur Übersicht", wzBack, "ghost"));
-  wzShell("🌐 Fernzugriff", wzBack, body, foot);
+  let shown = body;
+  if (t.running) {
+    const side = el("aside", "wz-side");
+    side.append(el("h4", "", "Gerät unterwegs koppeln"));
+    const out = el("div", "wz-sideout", "Wird erzeugt …");
+    const mk = async () => {
+      out.textContent = "Wird erzeugt …";
+      const r = await post("/api/setup/pair", { id: WZ.state.me.id, origin: t.url });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { out.textContent = j.error || "Fehler"; return; }
+      out.innerHTML = "";
+      const qr = el("div", "wz-qr"); qr.innerHTML = j.svg;
+      const link = el("input"); link.readOnly = true; link.value = j.link; link.onfocus = () => link.select();
+      out.append(qr, link, wzBtn("Link kopieren", () => copy(j.link).then(() => toast("Kopiert")), "ghost"), el("p", "wz-note", "Gilt nur 15 Minuten und einmal."));
+    };
+    side.append(out, wzBtn("Neuen Code erzeugen", mk, "ghost"));
+    const wrap = el("div", "wz-two"); wrap.append(body, side);
+    shown = wrap;
+    mk();
+  }
+  wzShell("🌐 Fernzugriff", wzBack, shown, foot);
+  if (t.running) document.querySelector(".wz-main")?.classList.add("wide");
 }
 
 // ---- Personen (nur Besitzer) ----
