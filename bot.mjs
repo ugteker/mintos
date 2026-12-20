@@ -71,6 +71,7 @@ const withinCI = (p, roots) => within(resolve(p).toLowerCase(), roots.map((r) =>
 // Pro Anfrage ein eigener Kontext {ch, denials}; die Werkzeuge und die Rechteprüfung jeder Sitzung laufen darin (AsyncLocalStorage, gesetzt in getSession)
 const als = new AsyncLocalStorage();
 const curCh = () => als.getStore()?.ch ?? null;
+let webHasPush = () => true;
 const sessCtx = new Map();
 const denials = { push: (x) => als.getStore()?.denials.push(x) };
 
@@ -490,7 +491,8 @@ const tools = [
       const id = (list.reduce((x, r) => Math.max(x, r.id), 0)) + 1;
       list.push({ id, due, text: String(text).slice(0, 500), ch: curCh()?.key, ...(sprache ? { sprache: true } : {}) });
       saveReminders(list);
-      return `Erinnerung ${id} für ${zeit} gespeichert.`;
+      const noPush = curCh()?.key?.startsWith("wb:") && !webHasPush(curCh().key);
+      return `Erinnerung ${id} für ${zeit} gespeichert.` + (noPush ? " Hinweis an den Nutzer (kurz weitergeben): Benachrichtigungen sind auf seinen Geräten noch aus, die Erinnerung erscheint sonst nur bei geöffneter App. Einschalten unter Einstellungen → Benachrichtigungen → Einschalten." : "");
     },
   }),
   defineTool("send_voice_message", {
@@ -2928,7 +2930,7 @@ if (TG_ON) bot.api.setMyCommands([
 try {
   webApi = initWeb({
     log, profileOf, profDir, isFull, loadProfiles, handle, sendMenu, stopCommand, resetSession, fullModeCommand, watchdogCommand,
-    modelCommand: sgModelCommand, dropSession, categories: CATEGORIES, hasMail: (key) => !!mailAccount(key), categoryOk, reloadSession, modelFor, getModels, getQuota: async () => (await client.rpc.account.getQuota({})).quotaSnapshots, applyModel, cmdNote, loadSettings, enqueue, isMenuWord, MAX_UPLOAD, env,
+    modelCommand: sgModelCommand, dropSession, setHasPush: (f) => { webHasPush = f; }, categories: CATEGORIES, hasMail: (key) => !!mailAccount(key), categoryOk, reloadSession, modelFor, getModels, getQuota: async () => (await client.rpc.account.getQuota({})).quotaSnapshots, applyModel, cmdNote, loadSettings, enqueue, isMenuWord, MAX_UPLOAD, env,
   });
 } catch (e) { log("Web-Kanal:", e?.message ?? e); }
 if (SIGNAL_ALLOWED.length) sgListen();

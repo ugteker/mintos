@@ -375,3 +375,5 @@ html, body { position: fixed; inset: 0; width: 100%; overflow: hidden; overscrol
 .cat-opt:hover { background: rgba(128,128,128,.12); }
 .cat-opt .cat-ico { font-size: 22px; }
 .cat-opt small { display: block; opacity: .65; }
+
+.diag { white-space: pre-wrap; font-size: 13px; padding: 10px 12px; border-radius: 10px; background: rgba(128,128,128,.15); margin: 8px 0; }

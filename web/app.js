@@ -599,7 +599,7 @@ function settingsSheet() {
     );
     sh.append(el("div", "sec", "Benachrichtigungen"));
     sh.append(
-      item("🔔", "Benachrichtigungen", pushLabel(), () => { closeSheet(); togglePush(); }),
+      item("🔔", "Benachrichtigungen", pushLabel(), () => pushSheet()),
       item("📨", "Testbenachrichtigung senden", "Kommt nach 6 Sekunden – App vorher schließen", async () => {
         if (!pushOn) return toast("Erst Benachrichtigungen aktivieren");
         const r = await post("/api/push/test").catch(() => null);
@@ -715,25 +715,80 @@ async function refreshPush() {
   try { const reg = await navigator.serviceWorker.ready; pushOn = !!(await reg.pushManager.getSubscription()) && Notification.permission === "granted"; } catch { pushOn = false; }
 }
 const pushLabel = () => (!window.isSecureContext ? "Braucht HTTPS (noch nicht eingerichtet)" : !("PushManager" in window) ? (standalone ? "Nicht unterstützt" : "Erst zum Home-Bildschirm hinzufügen") : pushOn ? "Aktiv – tippen zum Ausschalten" : "Aus – tippen zum Einschalten");
+async function autoPush() {
+  try {
+    if (!window.isSecureContext || !("PushManager" in window) || !("Notification" in window) || Notification.permission === "denied") return;
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (sub && Notification.permission === "granted") {
+      post("/api/push", { subscription: sub.toJSON() }).catch(() => {});
+      return;
+    }
+    if (Notification.permission === "granted") { await togglePush(); await refreshPush(); return; }
+    if (localStorage.getItem("mw-push-later") > String(Date.now())) return;
+    const bar = el("div", "install-hint");
+    const txt = el("div", "ih-text");
+    txt.innerHTML = "<b>Benachrichtigungen einschalten</b><span>Damit Antworten, Erinnerungen und Briefings auch ankommen, wenn die App zu ist.</span>";
+    const b = el("button", "ih-btn", "Einschalten"); b.type = "button";
+    b.onclick = async () => { const m = await togglePush(); await refreshPush(); bar.remove(); toast(m); };
+    const x = el("button", "ih-x", "✕"); x.type = "button"; x.setAttribute("aria-label", "Später");
+    x.onclick = () => { localStorage.setItem("mw-push-later", String(Date.now() + 3 * 86400000)); bar.remove(); };
+    bar.append(txt, b, x);
+    $("#scroll").before(bar);
+  } catch { /* ohne Push weiter */ }
+}
+async function pushSheet() {
+  const lines = [];
+  const L = (k, v) => lines.push(`${k}: ${v}`);
+  L("Installiert (Standalone)", standalone ? "ja" : "NEIN");
+  L("HTTPS", window.isSecureContext ? "ja" : "NEIN");
+  L("PushManager", "PushManager" in window ? "ja" : "NEIN");
+  L("Berechtigung", "Notification" in window ? Notification.permission : "nicht verfügbar");
+  L("Manifest", document.querySelector('link[rel=manifest]') ? "eingebunden" : "FEHLT");
+  let reg = null;
+  try { reg = await navigator.serviceWorker.getRegistration(); } catch {}
+  L("Service Worker", reg ? (reg.active ? "aktiv" : "registriert, nicht aktiv") : "NICHT registriert");
+  let sub = null;
+  try { sub = reg ? await reg.pushManager.getSubscription() : null; } catch (e) { L("Abo-Abfrage", String(e?.message ?? e)); }
+  L("Abo auf dem Gerät", sub ? "ja" : "nein");
+  openSheet((sh) => {
+    sh.append(el("h3", "", "Benachrichtigungen"));
+    const pre = el("pre", "diag"); pre.textContent = lines.join("\n"); sh.append(pre);
+    const out = el("p", "sheet-note", ""); sh.append(out);
+    const b = el("button", "cat-opt", `<span class="cat-ico">${sub ? "🔕" : "🔔"}</span><span><b>${sub ? "Ausschalten" : "Einschalten"}</b></span>`);
+    b.type = "button";
+    b.onclick = async () => { out.textContent = "Bitte warten …"; out.textContent = await togglePush(); await refreshPush(); };
+    sh.append(b);
+  });
+}
 async function togglePush() {
-  if (!window.isSecureContext) return toast("Push braucht HTTPS mit vertrauenswürdigem Zertifikat");
-  if (!("PushManager" in window)) return toast(standalone ? "Push wird hier nicht unterstützt" : "Teilen → „Zum Home-Bildschirm“, dann die App von dort öffnen");
-  const reg = await navigator.serviceWorker.ready;
-  const sub = await reg.pushManager.getSubscription();
-  if (sub) {
-    await api("/api/push", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ endpoint: sub.endpoint }) }).catch(() => {});
-    await sub.unsubscribe();
-    pushOn = false;
-    return toast("Benachrichtigungen aus");
+  const wait = (p, ms, msg) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(msg)), ms))]);
+  try {
+    if (!window.isSecureContext) return ("Push braucht HTTPS mit vertrauenswürdigem Zertifikat");
+    if (!("PushManager" in window)) return (standalone ? "Push wird hier nicht unterstützt (Manifest fehlt?)" : "Teilen → „Zum Home-Bildschirm“, dann die App von dort öffnen");
+    let reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) reg = await wait(navigator.serviceWorker.register("/sw.js"), 6000, "Service Worker nicht registriert");
+    reg = await wait(navigator.serviceWorker.ready, 6000, "Service Worker startet nicht");
+    const sub = await reg.pushManager.getSubscription();
+    if (sub) {
+      await api("/api/push", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ endpoint: sub.endpoint }) }).catch(() => {});
+      await sub.unsubscribe();
+      pushOn = false;
+      return ("Benachrichtigungen aus");
+    }
+    if (Notification.permission === "denied") return ("In iOS blockiert: Einstellungen → Mitteilungen → mintos erlauben");
+    const perm = await wait(Notification.requestPermission(), 30000, "Keine Antwort auf die Berechtigungsabfrage");
+    if (perm !== "granted") return ("Benachrichtigungen wurden nicht erlaubt (" + perm + ")");
+    const { key } = await (await api("/api/vapid")).json();
+    const raw = atob(key.replace(/-/g, "+").replace(/_/g, "/"));
+    const appKey = Uint8Array.from(raw, (c) => c.charCodeAt(0));
+    const ns = await wait(reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: appKey }), 15000, "Anmeldung bei Apple dauert zu lange");
+    const r = await post("/api/push", { subscription: ns.toJSON() });
+    pushOn = r.ok;
+    return (r.ok ? "Benachrichtigungen an" : "Anmeldung fehlgeschlagen");
+  } catch (e) {
+    return ("Push-Fehler: " + String(e?.message ?? e).slice(0, 90));
   }
-  if ((await Notification.requestPermission()) !== "granted") return toast("Benachrichtigungen wurden nicht erlaubt");
-  const { key } = await (await api("/api/vapid")).json();
-  const raw = atob(key.replace(/-/g, "+").replace(/_/g, "/"));
-  const appKey = Uint8Array.from(raw, (c) => c.charCodeAt(0));
-  const ns = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: appKey });
-  const r = await post("/api/push", { subscription: ns.toJSON() });
-  pushOn = r.ok;
-  toast(r.ok ? "Benachrichtigungen an" : "Anmeldung fehlgeschlagen");
 }
 
 // ---- Start / Anmeldung ----
@@ -798,7 +853,7 @@ async function start() {
   }
   connect();
   refreshPush();
-  installHint();
+  if (standalone) autoPush(); else installHint();
   rmLoad();
   if (hd) { history.replaceState(null, "", location.pathname); rmOpen(hd[1]); }
   if (S.me.full && !S.me.setupDone) openWizard(true);
@@ -827,7 +882,7 @@ function installHint() {
   bar.append(x);
   $("#scroll").before(bar);
 }
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch((e) => console.warn("SW:", e));
 window.addEventListener("resize", () => { if (S.stick) toBottom(true); });
 const boot = () => start().catch(() => showLogin("Keine Verbindung zum Server."));
 window.addEventListener("hashchange", () => { if (/pair=/.test(location.hash)) boot(); });

@@ -108,7 +108,7 @@ const isPrivateIp = (ip) => {
 
 export function initWeb(ctx) {
   const { log, profileOf, profDir, isFull, loadProfiles, handle, sendMenu, stopCommand, resetSession, fullModeCommand, watchdogCommand,
-    modelCommand, dropSession, categories, hasMail, categoryOk, reloadSession, getModels, getQuota, applyModel, modelFor, cmdNote, loadSettings, enqueue, isMenuWord, MAX_UPLOAD, env } = ctx;
+    modelCommand, dropSession, categories, hasMail, setHasPush, categoryOk, reloadSession, getModels, getQuota, applyModel, modelFor, cmdNote, loadSettings, enqueue, isMenuWord, MAX_UPLOAD, env } = ctx;
   const PORT = Number(env.WEB_PORT || 8443);
   const CA_PORT = Number(env.WEB_CA_PORT || 8089);
   const PUBLIC_HOST = env.WEB_HOST || "192.168.1.68";
@@ -129,6 +129,7 @@ export function initWeb(ctx) {
   webpush.setVapidDetails(env.WEB_VAPID_SUBJECT || "mailto:mintos@example.com", vapid.publicKey, vapid.privateKey);
   let pushSubs = readJson(PUSH_FILE, {});
   const savePush = () => writeJson(PUSH_FILE, pushSubs);
+  setHasPush?.((key) => (pushSubs[String(key).replace(/^wb:/, "")] ?? []).length > 0);
   let quotaCache = null;
   let sessions = readJson(SESSIONS_FILE, {});
   const saveSessions = () => writeJson(SESSIONS_FILE, sessions);
