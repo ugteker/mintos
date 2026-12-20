@@ -353,3 +353,5 @@ html, body { touch-action: manipulation; }
 /* iOS: Header-Text nicht vom Rand-Weichzeichner erfassen lassen */
 header { transform: translateZ(0); -webkit-transform: translateZ(0); isolation: isolate; }
 header .title, header .title > * { -webkit-backface-visibility: hidden; backface-visibility: hidden; }
+/* Seite selbst nie scrollen lassen (iOS-Rand-Weichzeichner am oberen Rand vermeiden) */
+html, body { position: fixed; inset: 0; width: 100%; overflow: hidden; overscroll-behavior: none; }
