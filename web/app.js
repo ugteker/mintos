@@ -475,21 +475,11 @@ function convActions(c) {
     inp.onkeydown = (e) => { if (e.key === "Enter") save(); else if (e.key === "Escape") done(); };
     box.append(inp, btn("OK", "primary", save));
     setTimeout(() => { inp.focus(); inp.select(); }, 0);
-  } else if (convMenu.mode === "cat") {
-    for (const q of S.cats ?? []) {
-      const b = btn(`${q.icon} ${q.label}`, q.id === (c.cat ?? "allgemein") ? "primary" : "", async () => {
-        done();
-        const r = await post("/api/conv/category", { id: c.id, cat: q.id }).catch(() => null);
-        if (!r?.ok) toast((await r?.json().catch(() => ({})))?.error || "Ändern fehlgeschlagen");
-      });
-      box.append(b);
-    }
   } else if (convMenu.mode === "delete") {
     box.append(el("span", "conv-ask", "Sicher?"),
       btn(c.sys ? "Leeren" : "Löschen", "danger", async () => { done(); await post("/api/conv/delete", { id: c.id }).catch(() => toast("Löschen fehlgeschlagen")); }),
       btn("Abbrechen", "", done));
   } else {
-    if (!c.sys) box.append(btn("🏷️ Kategorie", "", async () => { await loadCats().catch(() => {}); convMenu.mode = "cat"; renderDrawer(); }));
     if (!c.sys) box.append(btn("✏️ Umbenennen", "", () => { convMenu.mode = "rename"; renderDrawer(); }));
     box.append(btn(c.sys ? "🧹 Leeren" : "🗑️ Löschen", "", () => { convMenu.mode = "delete"; renderDrawer(); }));
   }
