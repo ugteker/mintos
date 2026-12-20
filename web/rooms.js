@@ -26,6 +26,11 @@ function roomRow(q) {
   main.onclick = () => rmOpen(q.id);
   row.append(main);
   if (q.unread) row.append(el("span", "unread"));
+  if (q.kind === "group") {
+    const more = el("button", "conv-more", "⋯"); more.type = "button"; more.setAttribute("aria-label", "Gruppe verwalten");
+    more.onclick = () => rmRowMenu(q);
+    row.append(more);
+  }
   wrap.append(row);
   return wrap;
 }
@@ -347,3 +352,17 @@ function rmMention() {
 }
 input.addEventListener("input", rmMention);
 input.addEventListener("blur", () => setTimeout(() => { const b = $("#mention"); if (b) b.hidden = true; }, 150));
+
+function rmRowMenu(q) {
+  openSheet((sh) => {
+    sh.append(el("h3", "", esc(q.title)));
+    sh.append(item("🚪", "Verlassen", "Das Gespräch verschwindet aus deiner Liste, die anderen behalten es", () => {
+      if (!confirm(`„${q.title}“ verlassen?`)) return;
+      closeSheet(); rmCall("leave", { room: q.id });
+    }));
+    if (q.creator) sh.append(item("🗑️", "Für alle löschen", "Entfernt Verlauf und Dateien bei allen Teilnehmern", () => {
+      if (!confirm(`„${q.title}“ für alle löschen?`)) return;
+      closeSheet(); rmCall("delete", { room: q.id });
+    }));
+  });
+}

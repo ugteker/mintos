@@ -1,7 +1,7 @@
 // Gemeinsame Gespräche (Räume): Direktnachrichten und Gruppen, optional mit der KI als Teilnehmer.
 // Jeder Teilnehmer sieht nur Nachrichten ab seinem Startzeitpunkt (`since`); so lässt sich der Verlauf beim Hinzufügen teilen oder nicht.
 import { join } from "node:path";
-import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, chmodSync, createWriteStream, unlinkSync, statSync, readdirSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, chmodSync, createWriteStream, unlinkSync, statSync, readdirSync, rmSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 
 const MAX_TEXT = 4000;
@@ -80,7 +80,7 @@ export function createRooms({ convsChanged = () => {}, botDir, send, readJsonBod
     for (const r of rooms.values()) {
       if (r.kind !== "group" || !r.members[me]) continue;
       const last = seen(r, me).at(-1);
-      items.push({ id: r.id, kind: "group", title: r.title, members: Object.keys(r.members).map(nameOf), last: last ? { text: `${last.from === me ? "Du" : last.from === "mintos" ? "mintos" : last.from === "system" ? "" : nameOf(last.from)}${last.from === "system" ? "" : ": "}${preview(last)}`, ts: last.ts } : null, unread: unreadOf(r, me) || ((r.members[me].read ?? 0) === 0 ? 1 : 0), ai: !!r.ai });
+      items.push({ id: r.id, kind: "group", creator: r.creator === me, title: r.title, members: Object.keys(r.members).map(nameOf), last: last ? { text: `${last.from === me ? "Du" : last.from === "mintos" ? "mintos" : last.from === "system" ? "" : nameOf(last.from)}${last.from === "system" ? "" : ": "}${preview(last)}`, ts: last.ts } : null, unread: unreadOf(r, me) || ((r.members[me].read ?? 0) === 0 ? 1 : 0), ai: !!r.ai });
     }
     return items.sort((a, b) => (b.last?.ts ?? 0) - (a.last?.ts ?? 0) || a.title.localeCompare(b.title));
   }
@@ -294,6 +294,16 @@ export function createRooms({ convsChanged = () => {}, botDir, send, readJsonBod
       r.title = t; save(r); meta(r);
       return send(res, 200, { ok: true });
     }
+    if (p === "/api/rooms/delete" && req.method === "POST") {
+      if (r.creator !== me.id) return send(res, 403, { error: "Nur der Ersteller löscht die Gruppe für alle" });
+      const ids = Object.keys(r.members);
+      rooms.delete(r.id);
+      try { unlinkSync(file(r.id)); } catch { /* ignorieren */ }
+      try { rmSync(join(dir, "files", r.id), { recursive: true, force: true }); } catch { /* ignorieren */ }
+      for (const pid of ids) emitTo(pid, "rmmeta", { room: r.id });
+      convsChanged(me.id);
+      return send(res, 200, { ok: true });
+    }
     if (p === "/api/rooms/remove" && req.method === "POST") {
       const pid = String(body.person ?? "");
       if (r.creator !== me.id) return send(res, 403, { error: "Nur der Ersteller entfernt Teilnehmer" });
@@ -310,6 +320,7 @@ export function createRooms({ convsChanged = () => {}, botDir, send, readJsonBod
       if (!rest.length) { rooms.delete(r.id); try { unlinkSync(file(r.id)); } catch { /* ignorieren */ } }
       else { if (r.creator === me.id) r.creator = rest[0]; save(r); }
       meta(r, [me.id]);
+      convsChanged(me.id);
       return send(res, 200, { ok: true });
     }
     return send(res, 404, { error: "unbekannt" });
