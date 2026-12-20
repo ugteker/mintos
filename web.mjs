@@ -24,7 +24,7 @@ const VAPID_FILE = join(BOT_DIR, "web-vapid.json");
 const COOKIE = "mw";
 const SESSION_MS = 180 * 86400000;
 const PAIR_MS = 15 * 60000;
-const MAX_DEVICES = 8;
+const MAX_DEVICES = 20;
 const HIST_MAX = 400;
 
 const sha = (s) => createHash("sha256").update(s).digest("hex");
