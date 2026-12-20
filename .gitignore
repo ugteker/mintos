@@ -1,0 +1,23 @@
+# Geheimnisse und Laufzeitdaten
+.env
+.env.*
+profiles.json
+web-*.json
+web-tls/
+briefings.json
+reminders.json
+settings.json
+state.json
+lastseen.json
+kontext.md
+index/
+watchdog/
+node_modules/
+__pycache__/
+# Sicherungen
+*.bak
+*.bak-*
+*.save
+*.save.*
+config.json
+admin-karte.md

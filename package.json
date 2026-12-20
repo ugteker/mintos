@@ -1,0 +1,11 @@
+{
+  "dependencies": {
+    "@microsoft/copilot-sdk": "^2.0.15",
+    "docx": "^9.17.0",
+    "grammy": "^1.48.0",
+    "markdown-it": "^14.3.4",
+    "pdfkit": "^0.21.0",
+    "qrcode": "^1.5.4",
+    "web-push": "^4.0.0"
+  }
+}
