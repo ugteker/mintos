@@ -510,12 +510,6 @@ const item = (icon, label, sub, fn, tick) => {
 };
 $("#model-line").onclick = () => modelSheet();
 $("#btn-quick").onclick = () => send("menü");
-$("#btn-menu").onclick = () => openSheet((sh) => {
-  sh.append(
-    item("👥", "Person einladen …", "Dieses Gespräch gemeinsam nutzen", () => { closeSheet(); rmPlus(); }),
-    item("🧹", "Dieses Gespräch leeren", "Verlauf und KI-Gedächtnis dieses Gesprächs vergessen", () => { closeSheet(); if (confirm("Dieses Gespräch leeren?")) send("/neu"); }),
-  );
-});
 let infoAt = 0;
 async function drawerInfo() {
   if (Date.now() - infoAt < 60000 && $("#ds-sub")?.textContent) return;
