@@ -428,7 +428,7 @@ export function initWeb(ctx) {
   const hubKeyValid = (pid) => !!webKeyOf(pid);
   const SEC = {
     "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
-    "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; manifest-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
   };
   const fails = new Map();
   const pairFailed = (ip) => { const l = (fails.get(ip) ?? []).filter((t) => Date.now() - t < 600000); l.push(Date.now()); fails.set(ip, l); return l.length; };
