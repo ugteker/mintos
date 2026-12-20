@@ -65,23 +65,27 @@ function rmRenderMsgs(force) {
 }
 const rmInitial = (n) => esc((n || "?").slice(0, 1).toUpperCase());
 function rmBar() {
-  let bar = $("#rm-bar");
-  if (!bar) { bar = el("div", "rm-bar"); bar.id = "rm-bar"; $("#scroll").before(bar); }
+  const box = $("#rm-buddies"), sub = $("#rm-sub");
+  if (!box) return;
   const i = S.room ? R.info : null;
-  bar.hidden = !(S.me?.full && R.people.length && (S.room ? i : true));
-  bar.innerHTML = "";
-  const buddies = el("button", "rm-buddies"); buddies.type = "button";
-  buddies.title = "Teilnehmer";
-  buddies.onclick = () => (S.room ? rmInfo() : rmPlus());
-  if (i) {
-    for (const m of i.members) buddies.append(el("span", `rm-av${m.id === S.me.id ? " me" : ""}`, rmInitial(m.name)));
-    if (i.ai) buddies.append(el("span", "rm-av ai", "🦉"));
-    buddies.append(el("span", "rm-names", esc(i.members.map((m) => (m.id === S.me.id ? "Du" : m.name)).join(", "))));
-  } else {
-    buddies.append(el("span", "rm-av me", rmInitial(S.me?.name)), el("span", "rm-av ai", "🦉"), el("span", "rm-names", "Nur du und mintos"));
+  const show = !!S.me?.full && R.people.length > 0 && (!S.room || !!i);
+  box.hidden = !show;
+  box.innerHTML = "";
+  if (sub) {
+    sub.hidden = !i;
+    sub.textContent = i ? i.members.map((m) => (m.id === S.me.id ? "Du" : m.name)).concat(i.ai ? ["mintos"] : []).join(", ") : "";
   }
-  const plus = el("button", "rm-plus", "＋ Einladen"); plus.type = "button"; plus.onclick = rmPlus;
-  bar.append(buddies, plus);
+  if (!show) return;
+  if (i) {
+    const all = [...i.members.map((m) => ({ n: m.id === S.me.id ? S.me.name : m.name, me: m.id === S.me.id })), ...(i.ai ? [{ n: "🦉", ai: true }] : [])];
+    for (const m of all.slice(0, 3)) box.append(el("span", `rm-av${m.me ? " me" : ""}${m.ai ? " ai" : ""}`, m.ai ? "🦉" : rmInitial(m.n)));
+    if (all.length > 3) box.append(el("span", "rm-av more", `+${all.length - 3}`));
+    box.onclick = rmInfo;
+  } else {
+    box.append(el("span", "rm-av plus", "＋"));
+    box.onclick = rmPlus;
+  }
+  box.title = "Teilnehmer / Einladen";
 }
 async function rmOpen(id) {
   const r = await api(`/api/rooms/history?room=${encodeURIComponent(id)}`);

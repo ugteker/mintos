@@ -158,28 +158,7 @@ export function createRooms({ convsChanged = () => {}, botDir, send, readJsonBod
       return send(res, 200, { info: infoOf(r, me.id), messages: seen(r, me.id).slice(-200), reads });
     }
     if (p === "/api/rooms/read") {
-      if (p === "/api/rooms/share" && req.method === "POST") {
-      const cid = String(body.conv ?? "");
-      const pid = String(body.person ?? "");
-      if (!PID.test(pid) || pid === me.id || !hasPerson(pid)) return send(res, 400, { error: "Person nicht verfügbar" });
-      const hist = convMsgs(me.id, cid);
-      if (!hist) return send(res, 404, { error: "Gespräch nicht gefunden" });
-      const ex = [...rooms.values()].find((x) => x.src?.owner === me.id && x.src.cid === cid && x.members[me.id]);
-      if (ex) return send(res, 200, { ok: true, room: ex.id, existing: true });
-      const now = Date.now();
-      const share = !!body.history;
-      const r = { id: `g-${randomBytes(5).toString("hex")}`, kind: "group", title: String(body.title ?? "KI-Gespräch").slice(0, 60), creator: me.id, created: now, src: { owner: me.id, cid },
-        members: { [me.id]: { since: 0, read: now }, [pid]: { since: share ? 0 : now, read: 0 } }, ai: { since: share ? 0 : now }, msgs: [] };
-      if (share) copyIn(r, hist.map((c) => (c.role === "user" ? { from: me.id, text: c.text, ts: c.ts } : { from: "mintos", via: me.id, text: c.text, ts: c.ts })));
-      rooms.set(r.id, r);
-      invite(r, me.id, [pid]);
-      system(r, `${me.name} hat ${nameOf(pid)} zu diesem Gespräch eingeladen${share ? " und den bisherigen Verlauf geteilt" : ""}.`);
-      meta(r);
-      convsChanged(me.id);
-      return send(res, 200, { ok: true, room: r.id });
-    }
-
-    const r = roomOf(body.room);
+      const r = roomOf(body.room);
       if (!r) return send(res, 404, { error: "Gespräch nicht gefunden" });
       const last = seen(r, me.id).at(-1);
       if (last && (r.members[me.id].read ?? 0) < last.ts) {
@@ -257,6 +236,27 @@ export function createRooms({ convsChanged = () => {}, botDir, send, readJsonBod
       invite(r, me.id, ids);
       system(r, `${me.name} hat die Gruppe erstellt${body.history && body.conv ? " und den bisherigen Verlauf geteilt" : ""}.`);
       meta(r);
+      return send(res, 200, { ok: true, room: r.id });
+    }
+
+    if (p === "/api/rooms/share" && req.method === "POST") {
+      const cid = String(body.conv ?? "");
+      const pid = String(body.person ?? "");
+      if (!PID.test(pid) || pid === me.id || !hasPerson(pid)) return send(res, 400, { error: "Person nicht verfügbar" });
+      const hist = convMsgs(me.id, cid);
+      if (!hist) return send(res, 404, { error: "Gespräch nicht gefunden" });
+      const ex = [...rooms.values()].find((x) => x.src?.owner === me.id && x.src.cid === cid && x.members[me.id]);
+      if (ex) return send(res, 200, { ok: true, room: ex.id, existing: true });
+      const now = Date.now();
+      const share = !!body.history;
+      const r = { id: `g-${randomBytes(5).toString("hex")}`, kind: "group", title: String(body.title ?? "KI-Gespräch").slice(0, 60), creator: me.id, created: now, src: { owner: me.id, cid },
+        members: { [me.id]: { since: 0, read: now }, [pid]: { since: share ? 0 : now, read: 0 } }, ai: { since: share ? 0 : now }, msgs: [] };
+      if (share) copyIn(r, hist.map((c) => (c.role === "user" ? { from: me.id, text: c.text, ts: c.ts } : { from: "mintos", via: me.id, text: c.text, ts: c.ts })));
+      rooms.set(r.id, r);
+      invite(r, me.id, [pid]);
+      system(r, `${me.name} hat ${nameOf(pid)} zu diesem Gespräch eingeladen${share ? " und den bisherigen Verlauf geteilt" : ""}.`);
+      meta(r);
+      convsChanged(me.id);
       return send(res, 200, { ok: true, room: r.id });
     }
 
