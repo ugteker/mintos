@@ -382,7 +382,7 @@ export function initWeb(ctx) {
   });
   const readJsonBody = async (req) => { try { return JSON.parse((await readBody(req, 65536)).toString("utf8") || "{}"); } catch { return {}; } };
   const dm = createDm({
-    botDir: BOT_DIR, send, readJsonBody, log,
+    botDir: BOT_DIR, send, readJsonBody, log, serveFile: (...a) => serveFile(...a), maxUpload: MAX_UPLOAD, mimeOf, safeName: (n) => safeName(n), canUpload: (pid) => { const q = profileOf(webKeyOf(pid)); return !!q && isFull(q); },
     webProfiles: () => loadProfiles().filter((q) => q.keys?.some((k) => k.startsWith("wb:"))).map((q) => ({ id: q.id, name: q.name })),
     hubFor: (pid) => { const k = webKeyOf(pid); return k ? hubOf(k) : null; },
     notify: (pid, title, body, cid) => { const k = webKeyOf(pid); return k ? notify(hubOf(k), { id: cid }, title, body, cid) : null; },
@@ -405,6 +405,28 @@ export function initWeb(ctx) {
   };
   const fails = new Map();
   const pairFailed = (ip) => { const l = (fails.get(ip) ?? []).filter((t) => Date.now() - t < 600000); l.push(Date.now()); fails.set(ip, l); return l.length; };
+
+  function serveFile(req, res, url, file, n) {
+    const size = statSync(file).size;
+    const mime = mimeOf(n);
+    const inline = INLINE.test(mime) && url.searchParams.get("dl") !== "1";
+    const headers = {
+      "Content-Type": inline ? mime : "application/octet-stream",
+      "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(n.replace(/^\d{10,}-/, ""))}`,
+      "Accept-Ranges": "bytes", "Cache-Control": "private, max-age=3600", "Content-Security-Policy": "sandbox; default-src 'none'; img-src 'self'; media-src 'self'",
+    };
+    const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");
+    if (range && (range[1] || range[2])) {
+      let start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+      let end = range[1] && range[2] ? Number(range[2]) : size - 1;
+      end = Math.min(end, size - 1);
+      if (start > end || start >= size) { res.writeHead(416, { "Content-Range": `bytes */${size}` }); return res.end(); }
+      res.writeHead(206, { ...headers, "Content-Range": `bytes ${start}-${end}/${size}`, "Content-Length": end - start + 1 });
+      return createReadStream(file, { start, end }).pipe(res);
+    }
+    res.writeHead(200, { ...headers, "Content-Length": size });
+    return createReadStream(file).pipe(res);
+  }
 
   async function route(req, res) {
     const ip = req.socket.remoteAddress;
@@ -661,25 +683,7 @@ export function initWeb(ctx) {
       const dir = d === "inbox" ? P.inbox : d === "outbox" ? P.ausgabe : null;
       const file = dir && n ? join(dir, n) : null;
       if (!file || !existsSync(file) || !statSync(file).isFile()) return send(res, 404, { error: "nicht gefunden" });
-      const size = statSync(file).size;
-      const mime = mimeOf(n);
-      const inline = INLINE.test(mime) && url.searchParams.get("dl") !== "1";
-      const headers = {
-        "Content-Type": inline ? mime : "application/octet-stream",
-        "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(n.replace(/^\d{10,}-/, ""))}`,
-        "Accept-Ranges": "bytes", "Cache-Control": "private, max-age=3600", "Content-Security-Policy": "sandbox; default-src 'none'; img-src 'self'; media-src 'self'",
-      };
-      const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");
-      if (range && (range[1] || range[2])) {
-        let start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
-        let end = range[1] && range[2] ? Number(range[2]) : size - 1;
-        end = Math.min(end, size - 1);
-        if (start > end || start >= size) { res.writeHead(416, { "Content-Range": `bytes */${size}` }); return res.end(); }
-        res.writeHead(206, { ...headers, "Content-Range": `bytes ${start}-${end}/${size}`, "Content-Length": end - start + 1 });
-        return createReadStream(file, { start, end }).pipe(res);
-      }
-      res.writeHead(200, { ...headers, "Content-Length": size });
-      return createReadStream(file).pipe(res);
+      return serveFile(req, res, url, file, n);
     }
     return send(res, 404, { error: "nicht gefunden" });
   }

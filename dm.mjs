@@ -1,15 +1,17 @@
 // Direktnachrichten zwischen angemeldeten Personen (nur Text, kein KI-Zugriff).
 import { join } from "node:path";
-import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, chmodSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync, chmodSync, createWriteStream, unlinkSync, statSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 
 const MAX_TEXT = 4000;
 const KEEP = 500;
 const ID = /^[a-z0-9_-]{1,30}$/;
+const FID = /^\d{10,}-[\w.\-]{1,80}$/;
 
-export function createDm({ botDir, send, readJsonBody, webProfiles, hubFor, notify, log }) {
+export function createDm({ botDir, send, readJsonBody, webProfiles, hubFor, notify, log, serveFile, maxUpload, mimeOf, safeName, canUpload }) {
   const dir = join(botDir, "web-dm");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const fdir = (k) => { const d = join(dir, "files", k); mkdirSync(d, { recursive: true, mode: 0o700 }); return d; };
   const cache = new Map();
   const sent = new Map();
 
@@ -42,7 +44,7 @@ export function createDm({ botDir, send, readJsonBody, webProfiles, hubFor, noti
     return webProfiles().filter((q) => q.id !== me).map((q) => {
       const d = load(pairId(me, q.id));
       const last = d.msgs[d.msgs.length - 1];
-      return { id: q.id, name: q.name, last: last ? { text: last.text.slice(0, 80), ts: last.ts, mine: last.from === me } : null, unread: unreadOf(d, me) };
+      return { id: q.id, name: q.name, last: last ? { text: last.text ? last.text.slice(0, 80) : "📎 Datei", ts: last.ts, mine: last.from === me } : null, unread: unreadOf(d, me) };
     }).sort((a, b) => (b.last?.ts ?? 0) - (a.last?.ts ?? 0) || a.name.localeCompare(b.name));
   }
   const total = (me) => list(me).reduce((n, x) => n + x.unread, 0);
@@ -72,19 +74,46 @@ export function createDm({ botDir, send, readJsonBody, webProfiles, hubFor, noti
       }
       return send(res, 200, { ok: true });
     }
+    if (p === "/api/dm/upload" && req.method === "POST") {
+      const o = other(url.searchParams.get("with"));
+      if (!o) return send(res, 404, { error: "Person nicht gefunden" });
+      if (!canUpload(me.id)) return send(res, 403, { error: "Dateien sind für dieses Profil nicht freigegeben" });
+      if (Number(req.headers["content-length"] ?? 0) > maxUpload) return send(res, 413, { error: "Datei zu groß" });
+      const name = `${Date.now()}-${safeName(url.searchParams.get("name"))}`;
+      const dest = join(fdir(pairId(me.id, o.id)), name);
+      let n = 0, tooBig = false;
+      const out = createWriteStream(dest, { mode: 0o600 });
+      req.on("data", (c) => { n += c.length; if (n > maxUpload && !tooBig) { tooBig = true; req.destroy(); out.destroy(); } });
+      req.pipe(out);
+      out.on("finish", () => send(res, 200, { id: name, name: name.replace(/^\d+-/, ""), mime: mimeOf(name), size: n }));
+      const bad = () => { try { unlinkSync(dest); } catch { /* ignorieren */ } };
+      req.on("error", bad); out.on("error", bad); req.on("close", () => { if (tooBig) bad(); });
+      return;
+    }
+    if (p === "/api/dm/file") {
+      const o = other(url.searchParams.get("with"));
+      const n = String(url.searchParams.get("n") ?? "");
+      if (!o || !FID.test(n)) return send(res, 404, { error: "nicht gefunden" });
+      const file = join(fdir(pairId(me.id, o.id)), n);
+      if (!existsSync(file) || !statSync(file).isFile()) return send(res, 404, { error: "nicht gefunden" });
+      return serveFile(req, res, url, file, n);
+    }
     if (p === "/api/dm/send" && req.method === "POST") {
       const b = await readJsonBody(req);
       const o = other(b.to);
       const text = String(b.text ?? "").replace(/\r\n/g, "\n").trim();
       if (!o) return send(res, 404, { error: "Person nicht gefunden" });
-      if (!text) return send(res, 400, { error: "Leere Nachricht" });
+      const k0 = o ? pairId(me.id, o.id) : "";
+      const files = (Array.isArray(b.files) ? b.files : []).map(String).filter((f) => FID.test(f) && existsSync(join(fdir(k0), f))).slice(0, 10)
+        .map((f) => ({ name: f, mime: mimeOf(f), size: statSync(join(fdir(k0), f)).size }));
+      if (!text && !files.length) return send(res, 400, { error: "Leere Nachricht" });
       if (text.length > MAX_TEXT) return send(res, 400, { error: `Höchstens ${MAX_TEXT} Zeichen` });
       const recent = (sent.get(me.id) ?? []).filter((t) => Date.now() - t < 60000);
       if (recent.length >= 30) return send(res, 429, { error: "Zu viele Nachrichten, bitte kurz warten" });
       recent.push(Date.now());
       sent.set(me.id, recent);
       const k = pairId(me.id, o.id), d = load(k);
-      const m = { id: `${Date.now().toString(36)}${randomBytes(3).toString("hex")}`, from: me.id, text, ts: Date.now() };
+      const m = { id: `${Date.now().toString(36)}${randomBytes(3).toString("hex")}`, from: me.id, text, ts: Date.now(), ...(files.length ? { files } : {}) };
       d.msgs.push(m);
       if (d.msgs.length > KEEP) d.msgs = d.msgs.slice(-KEEP);
       d.read[me.id] = m.ts;
@@ -92,7 +121,7 @@ export function createDm({ botDir, send, readJsonBody, webProfiles, hubFor, noti
       emitTo(me.id, "dm", { with: o.id, msg: m });
       emitTo(o.id, "dm", { with: me.id, msg: m });
       emitTo(o.id, "dmunread", { total: total(o.id) });
-      Promise.resolve(notify(o.id, me.name, text, `dm-${me.id}`)).catch(() => {});
+      Promise.resolve(notify(o.id, me.name, text || "📎 Datei", `dm-${me.id}`)).catch(() => {});
       return send(res, 200, { ok: true, msg: m });
     }
     return send(res, 404, { error: "unbekannt" });

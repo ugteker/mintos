@@ -13,7 +13,7 @@ const post = (p, body) => api(p, { method: "POST", headers: { "Content-Type": "a
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const strip = (s) => String(s ?? "").replace(/\[\[[^\[\]]*$/, "");
-const fileUrl = (f, dl) => `/api/file?d=${f.dir}&n=${encodeURIComponent(f.name)}${dl ? "&dl=1" : ""}`;
+const fileUrl = (f, dl) => (f.dm ? `/api/dm/file?with=${encodeURIComponent(f.dm)}&n=${encodeURIComponent(f.name)}` : `/api/file?d=${f.dir}&n=${encodeURIComponent(f.name)}`) + (dl ? "&dl=1" : "");
 const shown = (n) => n.replace(/^\d{10,}-/, "");
 const fmtSize = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 let toastT;
@@ -161,7 +161,7 @@ function addEl(m) {
   live ? list.insertBefore(e, live) : list.append(e);
 }
 function refreshEmpty() {
-  $("#empty").hidden = S.msgs.length > 0 || S.busy;
+  $("#empty").hidden = S.dm || S.msgs.length > 0 || S.busy;
 }
 function nearBottom() { return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 140; }
 function toBottom(force) { if (force || (S.stick && !S.hold)) requestAnimationFrame(() => (scroller.scrollTop = scroller.scrollHeight)); }
@@ -267,6 +267,7 @@ const pickDefault = () => {
   return S.convs.find((c) => c.id === saved)?.id ?? real[0]?.id ?? null;
 };
 async function openConv(id) {
+  dmLeave();
   if (!id) { const r = await post("/api/conv"); if (!r.ok) return toast((await r.json()).error || "Fehler"); id = (await r.json()).id; await loadConvs(); }
   S.cur = id;
   localStorage.setItem("mw-cur", id);
@@ -278,6 +279,7 @@ async function openConv(id) {
 }
 const curConv = () => S.convs.find((c) => c.id === S.cur);
 function updateTitle() {
+  if (S.dm) { $("#title-text").textContent = DM.name; document.title = `${DM.name} – mintos`; return; }
   const c = curConv();
   $("#title-text").textContent = c ? c.title : "mintos";
   $("#model-line").textContent = S.me?.modelName ?? "";
@@ -296,7 +298,7 @@ function connect() {
       const info = await (await api("/api/me")).json();
       Object.assign(S.me, info);
       if (S.cur && !curConv()) S.cur = null;
-      if (S.cur) await loadHistory(); else await openConv(pickDefault());
+      if (S.dm) await dmOpen(S.dm); else if (S.cur) await loadHistory(); else await openConv(pickDefault());
     } catch { /* wird beim nächsten Verbinden erneut versucht */ }
     sendVis();
   });
@@ -314,6 +316,7 @@ async function send(text, again) {
   const files = again ?? S.uploads.map((u) => u.id);
   if (!again) { S.uploads = []; renderPending(); }
   S.stick = true;
+  if (S.dm) return dmSend(text, files);
   await post("/api/send", { c: S.cur, text, files }).catch(() => toast("Senden fehlgeschlagen"));
 }
 $("#composer").addEventListener("submit", (e) => {
@@ -345,7 +348,7 @@ async function uploadFiles(files) {
     const u = { name: f.name, up: true };
     S.uploads.push(u); S.uploading++; renderPending();
     try {
-      const r = await api(`/api/upload?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f });
+      const r = await api(S.dm ? `/api/dm/upload?with=${encodeURIComponent(S.dm)}&name=${encodeURIComponent(f.name)}` : `/api/upload?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f });
       if (!r.ok) throw new Error((await r.json()).error || "Fehler");
       Object.assign(u, await r.json(), { up: false });
     } catch (err) {
