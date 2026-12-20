@@ -1,4 +1,4 @@
-const CACHE = "mintos-v77";
+const CACHE = "mintos-v78";
 const SHELL = ["/", "/app.js", "/style.css", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (e) => {
@@ -13,14 +13,19 @@ self.addEventListener("activate", (e) => {
 
 self.addEventListener("fetch", (e) => {
   const u = new URL(e.request.url);
-  if (e.request.method !== "GET" || u.pathname.startsWith("/api/")) return;
+  if (e.request.method !== "GET" || u.origin !== location.origin || u.pathname.startsWith("/api/")) return;
+  const doc = e.request.mode === "navigate" || e.request.destination === "document";
+  // Der ngrok-Tunnel zeigt sonst eine Hinweisseite (HTML) statt der Datei; mit diesem Header nicht
+  const get = () => fetch(u.href, { headers: { "ngrok-skip-browser-warning": "1" }, credentials: "same-origin", cache: "no-store" });
   e.respondWith(
-    fetch(e.request)
+    get()
       .then((r) => {
-        if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
+        const html = (r.headers.get("content-type") || "").includes("text/html");
+        if (r.ok && (doc || !html)) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(doc ? "/" : e.request, copy)); }
+        if (r.ok && html && !doc) throw new Error("unerwartetes HTML");
         return r;
       })
-      .catch(() => caches.match(e.request).then((m) => m || caches.match("/")))
+      .catch(() => caches.match(doc ? "/" : e.request).then((m) => m || caches.match("/")))
   );
 });
 
