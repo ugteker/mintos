@@ -204,6 +204,7 @@ function updateSend() {
 }
 
 function onEvent(type, d) {
+  if (type.startsWith("dm")) return dmEvent(type, d);
   if (type === "convs") { S.convs = d.convs; renderDrawer(); updateTitle(); return; }
   if (type === "model") { S.me.model = d.model; S.me.modelName = d.modelName; updateTitle(); return; }
   if (type === "convdel") {
@@ -299,7 +300,7 @@ function connect() {
     } catch { /* wird beim nächsten Verbinden erneut versucht */ }
     sendVis();
   });
-  for (const t of ["msg", "upd", "del", "status", "live", "reset", "convs", "model", "convdel"]) es.addEventListener(t, (e) => onEvent(t, JSON.parse(e.data)));
+  for (const t of ["msg", "upd", "del", "status", "live", "reset", "convs", "model", "convdel", "dm", "dmread", "dmunread"]) es.addEventListener(t, (e) => onEvent(t, JSON.parse(e.data)));
   es.onerror = () => { if (!S.offline) { S.offline = true; toast("Verbindung unterbrochen, verbinde neu…"); } if (es.readyState === EventSource.CLOSED) api("/api/me").then(() => setTimeout(connect, 1500)).catch(() => {}); };
 }
 const sendVis = () => S.client && post("/api/vis", { client: S.client, visible: document.visibilityState === "visible" }).catch(() => {});
@@ -453,8 +454,8 @@ function convActions(c) {
   return box;
 }
 wide.addEventListener("change", () => { $("#drawer-bg").hidden = true; });
-window.addEventListener("hashchange", () => { const m = location.hash.match(/c=([a-f0-9]+)/); if (m) { history.replaceState(null, "", location.pathname); openConv(m[1]); } });
-navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.cid) openConv(e.data.cid); });
+window.addEventListener("hashchange", () => { const m = location.hash.match(/c=([a-f0-9]+)/); const d = location.hash.match(/c=dm-([\w-]+)/); if (d) { history.replaceState(null, "", location.pathname); dmOpen(d[1]); } else if (m) { history.replaceState(null, "", location.pathname); openConv(m[1]); } });
+navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.cid) (e.data.cid.startsWith("dm-") ? dmOpen(e.data.cid.slice(3)) : openConv(e.data.cid)); });
 
 // ---- Einstellungen (pro Gerät) ----
 const pref = (k, d) => localStorage.getItem("pref-" + k) ?? d;
@@ -709,7 +710,8 @@ async function start() {
   S.me = await r.json();
   $("#login").hidden = true; $("#app").hidden = false;
   $("#greeting").textContent = greeting();
-  const hc = location.hash.match(/c=([a-f0-9]+)/);
+  const hd = location.hash.match(/c=dm-([\w-]+)/);
+  const hc = hd ? null : location.hash.match(/c=([a-f0-9]+)/);
   if (hc) { S.cur = hc[1]; history.replaceState(null, "", location.pathname); } else S.cur = localStorage.getItem("mw-cur");
   $("#attach").hidden = !S.me.full;
   applyPrefs();
@@ -720,6 +722,8 @@ async function start() {
   connect();
   refreshPush();
   installHint();
+  dmLoad();
+  if (hd) { history.replaceState(null, "", location.pathname); dmOpen(hd[1]); }
   if (S.me.full && !S.me.setupDone) openWizard(true);
 }
 

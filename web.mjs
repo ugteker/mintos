@@ -10,6 +10,7 @@ import { basename, extname, join } from "node:path";
 import * as webpush from "web-push";
 import QRCode from "qrcode";
 import { createSetup } from "./setup.mjs";
+import { createDm } from "./dm.mjs";
 
 const HOME = homedir();
 const BOT_DIR = join(HOME, "bot");
@@ -82,6 +83,7 @@ const STATIC = {
   "/app.js": ["app.js", "text/javascript; charset=utf-8"],
   "/style.css": ["style.css", "text/css; charset=utf-8"],
   "/setup.js": ["setup.js", "text/javascript; charset=utf-8"],
+  "/dm.js": ["dm.js", "text/javascript; charset=utf-8"],
   "/sw.js": ["sw.js", "text/javascript; charset=utf-8"],
   "/manifest.webmanifest": ["manifest.webmanifest", "application/manifest+json"],
   "/icon-192.png": ["icon-192.png", "image/png"],
@@ -379,6 +381,12 @@ export function initWeb(ctx) {
     req.on("error", fail);
   });
   const readJsonBody = async (req) => { try { return JSON.parse((await readBody(req, 65536)).toString("utf8") || "{}"); } catch { return {}; } };
+  const dm = createDm({
+    botDir: BOT_DIR, send, readJsonBody, log,
+    webProfiles: () => loadProfiles().filter((q) => q.keys?.some((k) => k.startsWith("wb:"))).map((q) => ({ id: q.id, name: q.name })),
+    hubFor: (pid) => { const k = webKeyOf(pid); return k ? hubOf(k) : null; },
+    notify: (pid, title, body, cid) => { const k = webKeyOf(pid); return k ? notify(hubOf(k), { id: cid }, title, body, cid) : null; },
+  });
   const setup = createSetup({ send, readJsonBody, profDir, createPairCode, QRCode, publicUrl: PUBLIC_URL, isFull, log });
   const cookieOf = (req) => (req.headers.cookie ?? "").split(/;\s*/).map((s) => s.split("=")).find(([k]) => k === COOKIE)?.[1];
   function sessionOf(req) {
@@ -455,8 +463,9 @@ export function initWeb(ctx) {
         return send(res, 200, { snapshots: quotaCache.data });
       } catch (e) { return send(res, 502, { error: String(e?.message ?? e).slice(0, 200) }); }
     }
+    if (p.startsWith("/api/dm/")) return dm.handle(p, req, res, url, { id: prof.id, name: prof.name });
     if (p.startsWith("/api/setup/")) return setup.handle(p, req, res, prof, sess);
-    if (p === "/api/me") return send(res, 200, { name: prof.name, id: prof.id, full: isFull(prof), owner: prof.role === "owner", setupDone: !!prof.setup_done, ...(await modelInfo()) });
+    if (p === "/api/me") return send(res, 200, { name: prof.name, id: prof.id, full: isFull(prof), owner: prof.role === "owner", setupDone: !!prof.setup_done, dmUnread: dm.total(prof.id), ...(await modelInfo()) });
     if (p === "/api/logout" && req.method === "POST") {
       delete sessions[sha(sess.token)];
       saveSessions();

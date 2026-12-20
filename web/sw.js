@@ -1,4 +1,4 @@
-const CACHE = "mintos-v41";
+const CACHE = "mintos-v42";
 const SHELL = ["/", "/app.js", "/style.css", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (e) => {
