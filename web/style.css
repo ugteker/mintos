@@ -345,3 +345,6 @@ html, body { touch-action: manipulation; }
 .rm-stack { display: inline-flex; margin-right: 8px; vertical-align: middle; }
 .rm-av.sm { width: 18px; height: 18px; font-size: 10px; margin-left: -5px; border: 1.5px solid var(--bg); box-sizing: content-box; }
 .rm-stack .rm-av:first-child { margin-left: 0; }
+.rm-subrow { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.rm-subrow .rm-stack { margin-right: 0; flex: none; }
+.rm-prev { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

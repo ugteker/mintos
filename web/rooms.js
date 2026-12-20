@@ -22,7 +22,7 @@ function roomRow(q) {
   main.type = "button";
   const names = q.kind === "group" ? q.members ?? [] : [q.title];
   const av = names.slice(0, 3).map((n) => `<span class="rm-av sm">${rmInitial(n)}</span>`).join("") + (q.ai ? '<span class="rm-av sm ai">🦉</span>' : "");
-  main.innerHTML = `<span class="conv-title"><span class="rm-stack">${av}</span>${esc(q.title)}</span><span class="conv-sub">${q.last ? esc(q.last.text) : ""}</span>`;
+  main.innerHTML = `<span class="conv-title">${esc(q.title)}</span><span class="conv-sub rm-subrow"><span class="rm-stack">${av}</span><span class="rm-prev">${q.last ? esc(q.last.text) : ""}</span></span>`;
   main.onclick = () => rmOpen(q.id);
   row.append(main);
   if (q.unread) row.append(el("span", "unread"));
