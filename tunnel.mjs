@@ -41,7 +41,8 @@ export function createTunnel({ log, port }) {
     stopping = false; url = ""; error = ""; starting = true;
     const args = ["http", String(port), "--config", CONF, "--log", "stdout", "--log-format", "json"];
     if (cfg.domain) args.push("--url", `https://${cfg.domain}`);
-    child = spawn(BIN, args, { env: { ...process.env, NGROK_AUTHTOKEN: cfg.token }, stdio: ["ignore", "pipe", "pipe"] });
+    const proc = spawn(BIN, args, { env: { ...process.env, NGROK_AUTHTOKEN: cfg.token }, stdio: ["ignore", "pipe", "pipe"] });
+    child = proc;
     let buf = "";
     const onData = (d) => {
       buf += d;
@@ -54,10 +55,11 @@ export function createTunnel({ log, port }) {
         else if (j.lvl === "eror" && j.msg) error = redact(j.msg);
       }
     };
-    child.stdout.on("data", onData);
-    child.stderr.on("data", onData);
-    child.on("error", (e) => { error = redact(e.message); });
-    child.on("exit", (code) => {
+    proc.stdout.on("data", onData);
+    proc.stderr.on("data", onData);
+    proc.on("error", (e) => { if (child === proc) error = redact(e.message); });
+    proc.on("exit", (code) => {
+      if (child !== proc) return; // alter, absichtlich beendeter Prozess
       child = null; url = ""; starting = false;
       if (stopping) return;
       fails++;
@@ -70,8 +72,9 @@ export function createTunnel({ log, port }) {
   function stop() {
     stopping = true;
     clearTimeout(retry);
-    if (child) child.kill("SIGTERM");
+    const old = child;
     child = null; url = ""; starting = false;
+    if (old) old.kill("SIGTERM");
   }
 
   async function configure({ token, domain, enabled }) {
@@ -81,6 +84,7 @@ export function createTunnel({ log, port }) {
     if (enabled !== undefined) cfg.enabled = !!enabled;
     writeCfg(cfg);
     stop();
+    await new Promise((r) => setTimeout(r, 3000)); // ngrok-Server braucht einen Moment, bis der alte Endpunkt frei ist
     fails = 0; error = "";
     if (cfg.enabled) {
       if (!installed()) await install();
