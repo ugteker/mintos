@@ -503,11 +503,14 @@ export function initWeb(ctx) {
       sessions[sha(token)] = { pid: entry.pid, created: Date.now(), last: Date.now(), ua: String(req.headers["user-agent"] ?? "").slice(0, 120), via: viaTunnel ? "tunnel" : "lan" };
       saveSessions();
       log("Web: Gerät gekoppelt für", entry.pid);
-      return send(res, 200, { ok: true }, "application/json", { "Set-Cookie": `${COOKIE}=${token}; Path=/; Max-Age=${SESSION_MS / 1000}; HttpOnly${secure ? "; Secure" : ""}; SameSite=Strict` });
+      return send(res, 200, { ok: true }, "application/json", { "Set-Cookie": `${COOKIE}=${token}; Path=/; Max-Age=${SESSION_MS / 1000}; HttpOnly${secure ? "; Secure" : ""}; SameSite=Lax` });
     }
 
     const sess = sessionOf(req);
-    if (!sess) return send(res, 401, { error: "nicht angemeldet" });
+    if (!sess) {
+      if (p === "/api/me") log("Web: 401 /api/me", cookieOf(req) ? "Cookie vorhanden, aber ungültig" : "kein Cookie", viaTunnel ? "tunnel" : "lan", String(req.headers["user-agent"] ?? "").slice(25, 90));
+      return send(res, 401, { error: "nicht angemeldet" });
+    }
     const h = hubOf(webKeyOf(sess.pid));
     const prof = profileOf(h.key);
 
@@ -528,7 +531,7 @@ export function initWeb(ctx) {
     if (p === "/api/logout" && req.method === "POST") {
       delete sessions[sha(sess.token)];
       saveSessions();
-      return send(res, 200, { ok: true }, "application/json", { "Set-Cookie": `${COOKIE}=; Path=/; Max-Age=0; HttpOnly${secure ? "; Secure" : ""}; SameSite=Strict` });
+      return send(res, 200, { ok: true }, "application/json", { "Set-Cookie": `${COOKIE}=; Path=/; Max-Age=0; HttpOnly${secure ? "; Secure" : ""}; SameSite=Lax` });
     }
     const convOf = (id) => h.convs.get(String(id ?? ""));
     if (p === "/api/convs") return send(res, 200, { convs: convList(h) });
