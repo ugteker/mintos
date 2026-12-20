@@ -618,7 +618,7 @@ function nameSheet() {
 }
 function qrSheet(remote) {
   const tun = S.me?.tunnelUrl;
-  if (remote === undefined) remote = !!tun;
+  if (remote === undefined) remote = !!tun && location.origin === tun;
   openSheet(async (sh) => {
     sh.append(el("h3", "", "Weiteres Gerät koppeln"));
     if (tun) {

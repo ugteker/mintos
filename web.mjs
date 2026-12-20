@@ -82,6 +82,7 @@ const STATIC = {
   "/": ["index.html", "text/html; charset=utf-8"],
   "/index.html": ["index.html", "text/html; charset=utf-8"],
   "/app.js": ["app.js", "text/javascript; charset=utf-8"],
+  "/pwa.js": ["pwa.js", "text/javascript; charset=utf-8"],
   "/style.css": ["style.css", "text/css; charset=utf-8"],
   "/setup.js": ["setup.js", "text/javascript; charset=utf-8"],
   "/rooms.js": ["rooms.js", "text/javascript; charset=utf-8"],
@@ -664,7 +665,7 @@ export function initWeb(ctx) {
     }
     if (p === "/api/pair/new" && req.method === "POST") {
       const b = await readJsonBody(req);
-      const base = b.remote && tunnel.url() ? tunnel.url() : /^https?:\/\/[\w.\-:\[\]]+$/.test(String(b.origin ?? "")) ? b.origin : PUBLIC_URL;
+      const base = b.remote && tunnel.url() ? tunnel.url() : viaTunnel ? PUBLIC_URL : /^https?:\/\/[\w.\-:\[\]]+$/.test(String(b.origin ?? "")) ? b.origin : PUBLIC_URL;
       const link = `${base}/#pair=${createPairCode(sess.pid)}`;
       const svg = await QRCode.toString(link, { type: "svg", margin: 1, errorCorrectionLevel: "M", color: { dark: "#000000", light: "#ffffff" } });
       return send(res, 200, { link, svg, minutes: PAIR_MS / 60000 });
