@@ -413,7 +413,11 @@ function renderDrawer() {
   const box = $("#drawer-list");
   if (!box) return;
   box.innerHTML = "";
-  for (const c of S.convs) {
+  const rows = S.convs.map((c) => ({ t: c.updated, c }));
+  if (typeof R !== "undefined") for (const q of R.items) if (q.last) rows.push({ t: q.last.ts, q });
+  rows.sort((x, y) => y.t - x.t);
+  for (const { c, q } of rows) {
+    if (q) { box.append(roomRow(q)); continue; }
     const wrap = el("div", "conv-wrap");
     const row = el("div", `conv${c.id === S.cur ? " cur" : ""}`);
     const main = el("button", "conv-main");
@@ -432,6 +436,7 @@ function renderDrawer() {
     if (convMenu?.id === c.id) wrap.append(convActions(c));
     box.append(wrap);
   }
+  if (typeof rmRenderList === "function") rmRenderList();
 }
 function convActions(c) {
   const box = el("div", "conv-actions");

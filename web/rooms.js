@@ -13,18 +13,32 @@ async function rmLoad() {
     if (r.ok) { const j = await r.json(); R.items = j.items; R.people = j.people; }
     rmBar();
   } catch { /* offline */ }
-  rmRenderList(); rmBadge();
+  renderDrawer(); rmBadge();
+}
+function roomRow(q) {
+  const wrap = el("div", "conv-wrap");
+  const row = el("div", `conv${S.room === q.id ? " cur" : ""}`);
+  const main = el("button", "conv-main");
+  main.type = "button";
+  const names = q.kind === "group" ? q.members ?? [] : [q.title];
+  const av = names.slice(0, 3).map((n) => `<span class="rm-av sm">${rmInitial(n)}</span>`).join("") + (q.ai ? '<span class="rm-av sm ai">🦉</span>' : "");
+  main.innerHTML = `<span class="conv-title"><span class="rm-stack">${av}</span>${esc(q.title)}</span><span class="conv-sub">${q.last ? esc(q.last.text) : ""}</span>`;
+  main.onclick = () => rmOpen(q.id);
+  row.append(main);
+  if (q.unread) row.append(el("span", "unread"));
+  wrap.append(row);
+  return wrap;
 }
 function rmRenderList() {
   let box = $("#drawer-people");
   if (!box) { box = el("div"); box.id = "drawer-people"; $("#drawer-list").after(box); }
   box.innerHTML = "";
-  const head = el("div", "dp-head", "Personen &amp; Gruppen");
+  const head = el("div", "dp-head", "Personen");
   const plus = el("button", "dp-plus", "＋ Gruppe"); plus.type = "button"; plus.onclick = () => rmNewGroup();
   head.append(plus); box.append(head);
   for (const q of R.items) {
-    const ico = q.kind === "group" ? "👥" : esc(q.title.slice(0, 1).toUpperCase());
-    const b = el("button", "dp-item", `<span class="dp-av">${ico}</span><span class="dp-t"><b>${esc(q.title)}</b><small>${q.last ? esc(q.last.text) : q.kind === "group" ? esc((q.members ?? []).join(", ")) : "Nachricht schreiben"}</small></span>${q.unread ? `<i class="dp-n">${q.unread}</i>` : ""}`);
+    if (q.kind !== "dm" || q.last) continue;
+    const b = el("button", "dp-item", `<span class="dp-av">${rmInitial(q.title)}</span><span class="dp-t"><b>${esc(q.title)}</b><small>Nachricht schreiben</small></span>`);
     b.type = "button";
     if (S.room === q.id) b.classList.add("cur");
     b.onclick = () => rmOpen(q.id);
@@ -128,7 +142,7 @@ function rmLeave() {
     input.placeholder = "Schreib mir etwas";
     $(".hint").hidden = false;
     $("#model-line").hidden = false;
-    rmRenderList();
+    renderDrawer();
   }
   rmBar();
 }

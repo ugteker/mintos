@@ -342,3 +342,6 @@ html, body { touch-action: manipulation; }
 .rm-av.more { background: var(--bubble); color: var(--muted); }
 .rm-sub { font-family: var(--sans, inherit); font-size: 12px; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (min-width: 700px) { .rm-sub { font-size: 13px; } }
+.rm-stack { display: inline-flex; margin-right: 8px; vertical-align: middle; }
+.rm-av.sm { width: 18px; height: 18px; font-size: 10px; margin-left: -5px; border: 1.5px solid var(--bg); box-sizing: content-box; }
+.rm-stack .rm-av:first-child { margin-left: 0; }
