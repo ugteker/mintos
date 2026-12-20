@@ -415,7 +415,7 @@ function renderDrawer() {
   box.innerHTML = "";
   const rows = S.convs.map((c) => ({ t: c.updated, c }));
   if (typeof R !== "undefined") for (const q of R.items) if (q.last) rows.push({ t: q.last.ts, q });
-  rows.sort((x, y) => y.t - x.t);
+  rows.sort((x, y) => (y.c?.sys ? 1 : 0) - (x.c?.sys ? 1 : 0) || y.t - x.t);
   for (const { c, q } of rows) {
     if (q) { box.append(roomRow(q)); continue; }
     const wrap = el("div", "conv-wrap");
