@@ -302,7 +302,7 @@ function connect() {
     } catch { /* wird beim nächsten Verbinden erneut versucht */ }
     sendVis();
   });
-  for (const t of ["msg", "upd", "del", "status", "live", "reset", "convs", "model", "convdel", "dm", "dmread", "dmunread"]) es.addEventListener(t, (e) => onEvent(t, JSON.parse(e.data)));
+  for (const t of ["msg", "upd", "del", "status", "live", "reset", "convs", "model", "convdel", "dm", "dmread", "dmunread", "dmai"]) es.addEventListener(t, (e) => onEvent(t, JSON.parse(e.data)));
   es.onerror = () => { if (!S.offline) { S.offline = true; toast("Verbindung unterbrochen, verbinde neu…"); } if (es.readyState === EventSource.CLOSED) api("/api/me").then(() => setTimeout(connect, 1500)).catch(() => {}); };
 }
 const sendVis = () => S.client && post("/api/vis", { client: S.client, visible: document.visibilityState === "visible" }).catch(() => {});

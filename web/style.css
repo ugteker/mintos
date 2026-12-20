@@ -307,3 +307,9 @@ html, body { touch-action: manipulation; }
 .dm-msg small { display: block; text-align: right; color: var(--muted); font-size: 11px; margin-top: 2px; }
 .dm-day { align-self: center; color: var(--muted); font-size: 12px; margin: 8px 0 2px; }
 .dm-seen { align-self: flex-end; color: var(--muted); font-size: 11px; }
+.dm-msg.ai { align-self: stretch; max-width: 100%; border-color: var(--accent); }
+.dm-ai-head { font-size: 12px; color: var(--accent); font-weight: 600; margin-bottom: 4px; }
+.dm-msg.ai .md > :last-child { margin-bottom: 0; }
+.dm-aicard { align-self: stretch; border: 1px dashed var(--accent); border-radius: 14px; padding: 10px 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--card); }
+.dm-aicard .lead { font-weight: 600; flex-basis: 100%; }
+.dm-aicard .txt { white-space: pre-wrap; flex-basis: 100%; font-size: 14px; }

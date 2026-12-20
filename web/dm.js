@@ -29,8 +29,12 @@ function dmRenderPeople() {
 }
 function dmBubble(m) {
   const mine = m.from === S.me.id;
-  const d = el("div", `dm-msg${mine ? " mine" : ""}`);
-  if (m.text) { const t = el("div", "dm-text"); t.textContent = m.text; d.append(t); }
+  const isAi = m.from === "mintos";
+  const d = el("div", `dm-msg${mine ? " mine" : ""}${isAi ? " ai" : ""}`);
+  if (isAi) {
+    const who = m.via === S.me.id ? "dir" : (DM.people.find((q) => q.id === m.via)?.name ?? "");
+    d.append(el("div", "dm-ai-head", `🦉 mintos · für ${esc(who)}`), renderMd(m.text));
+  } else if (m.text) { const t = el("div", "dm-text"); t.textContent = m.text; d.append(t); }
   for (const f of m.files ?? []) d.append(fileEl({ ...f, dm: DM.with }));
   d.append(el("small", "", new Date(m.ts).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })));
   return d;
@@ -48,6 +52,7 @@ function dmRenderMsgs(force) {
   }
   const lastMine = [...DM.msgs].reverse().find((m) => m.from === S.me.id);
   if (lastMine && DM.readByOther >= lastMine.ts) box.append(el("div", "dm-seen", "Gelesen"));
+  if (DM.ai) box.append(dmAiCard());
   if (!DM.msgs.length) box.append(el("div", "dm-day", `Noch keine Nachrichten mit ${esc(DM.name)}`));
   if (force || near) requestAnimationFrame(() => (scroller.scrollTop = scroller.scrollHeight));
 }
@@ -61,12 +66,28 @@ async function dmOpen(pid) {
   let box = $("#dm-list");
   if (!box) { box = el("div"); box.id = "dm-list"; list.after(box); }
   box.hidden = false; list.hidden = true; $("#empty").hidden = true;
-  input.placeholder = `Nachricht an ${j.name}`;
+  input.placeholder = `Nachricht an ${j.name} (@mintos ruft die KI)`;
   $(".hint").hidden = true;
   $("#model-line").hidden = true;
   updateTitle(); updateSend(); dmRenderPeople(); renderDrawer();
   dmRenderMsgs(true);
   dmMarkRead();
+}
+function dmAiCard() {
+  const a = DM.ai, c = el("div", "dm-aicard");
+  if (a.state === "approval") {
+    c.append(el("div", "lead", "🔐 Freigabe nötig"), Object.assign(el("div", "txt"), { textContent: a.text ?? "" }));
+    const row = el("div", "chips");
+    const yes = el("button", "chip primary", "Erlauben"), no = el("button", "chip", "Ablehnen");
+    yes.type = no.type = "button";
+    yes.onclick = () => post("/api/approve", { id: a.id, ok: true }).catch(() => toast("Fehler"));
+    no.onclick = () => post("/api/approve", { id: a.id, ok: false }).catch(() => toast("Fehler"));
+    row.append(yes, no); c.append(row);
+  } else {
+    c.append(el("span", "dots", "<i></i><i></i><i></i>"), el("span", "", " mintos arbeitet …"));
+    if (a.cid) { const b = el("button", "chip", "Details / Freigaben"); b.type = "button"; b.onclick = () => openConv(a.cid); c.append(b); }
+  }
+  return c;
 }
 function dmLeave() {
   if (!S.dm) return;
@@ -90,6 +111,11 @@ document.addEventListener("visibilitychange", dmMarkRead);
 function dmEvent(type, d) {
   if (type === "dmread") { if (S.dm && d.with === DM.with) { DM.readByOther = d.ts; dmRenderMsgs(); } return; }
   if (type === "dmunread") return;
+  if (type === "dmai") {
+    DM.ai = d.state === "done" ? null : d;
+    if (S.dm && d.with === DM.with) dmRenderMsgs(true);
+    return;
+  }
   if (type === "dm") {
     if (S.dm && d.with === DM.with && !DM.msgs.some((x) => x.id === d.msg.id)) { DM.msgs.push(d.msg); dmRenderMsgs(); if (d.msg.from !== S.me.id) dmMarkRead(); }
     dmLoad();

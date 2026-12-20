@@ -6,9 +6,10 @@ import { randomBytes } from "node:crypto";
 const MAX_TEXT = 4000;
 const KEEP = 500;
 const ID = /^[a-z0-9_-]{1,30}$/;
+const AI = /^@(mintos|ki|assistent)\b[\s,:]*([\s\S]*)$/i;
 const FID = /^\d{10,}-[\w.\-]{1,80}$/;
 
-export function createDm({ botDir, send, readJsonBody, webProfiles, hubFor, notify, log, serveFile, maxUpload, mimeOf, safeName, canUpload }) {
+export function createDm({ botDir, send, readJsonBody, webProfiles, hubFor, notify, log, serveFile, maxUpload, mimeOf, safeName, canUpload, ai }) {
   const dir = join(botDir, "web-dm");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const fdir = (k) => { const d = join(dir, "files", k); mkdirSync(d, { recursive: true, mode: 0o700 }); return d; };
@@ -48,6 +49,35 @@ export function createDm({ botDir, send, readJsonBody, webProfiles, hubFor, noti
     }).sort((a, b) => (b.last?.ts ?? 0) - (a.last?.ts ?? 0) || a.name.localeCompare(b.name));
   }
   const total = (me) => list(me).reduce((n, x) => n + x.unread, 0);
+
+  const aiSent = new Map();
+  function postAi(k, me, o, text) {
+    const d = load(k);
+    const m = { id: `${Date.now().toString(36)}${randomBytes(3).toString("hex")}`, from: "mintos", via: me.id, text: String(text).slice(0, 8000), ts: Date.now() };
+    d.msgs.push(m);
+    if (d.msgs.length > KEEP) d.msgs = d.msgs.slice(-KEEP);
+    d.read[me.id] = m.ts;
+    save(k);
+    emitTo(me.id, "dm", { with: o.id, msg: m });
+    emitTo(o.id, "dm", { with: me.id, msg: m });
+    emitTo(o.id, "dmunread", { total: total(o.id) });
+    Promise.resolve(notify(o.id, "mintos", m.text, `dm-${me.id}`)).catch(() => {});
+  }
+  async function runAi(me, o, k, question) {
+    const recent = (aiSent.get(me.id) ?? []).filter((x) => Date.now() - x < 3600000);
+    if (recent.length >= 10) return postAi(k, me, o, "Zu viele KI-Aufrufe in der letzten Stunde, bitte später erneut.");
+    recent.push(Date.now());
+    aiSent.set(me.id, recent);
+    const names = { [me.id]: me.name, [o.id]: o.name };
+    const history = load(k).msgs.slice(-21, -1).map((x) => `${x.from === "mintos" ? "mintos" : names[x.from] ?? x.from}: ${(x.text || "[Datei]").slice(0, 500)}`).join("\n");
+    const state = (s, extra = {}) => emitTo(me.id, "dmai", { with: o.id, state: s, ...extra });
+    try {
+      await ai({ me, other: o, question, history, reply: (txt) => postAi(k, me, o, txt), state });
+    } catch (e) {
+      log("DM-KI:", e?.message ?? e);
+      postAi(k, me, o, "Die KI konnte nicht antworten.");
+    } finally { state("done"); }
+  }
 
   async function handle(p, req, res, url, me) {
     const peers = webProfiles();
@@ -122,6 +152,8 @@ export function createDm({ botDir, send, readJsonBody, webProfiles, hubFor, noti
       emitTo(o.id, "dm", { with: me.id, msg: m });
       emitTo(o.id, "dmunread", { total: total(o.id) });
       Promise.resolve(notify(o.id, me.name, text || "📎 Datei", `dm-${me.id}`)).catch(() => {});
+      const am = ai && text.match(AI);
+      if (am) runAi(me, o, k, am[2].trim() || "Antworte auf den bisherigen Chat.");
       return send(res, 200, { ok: true, msg: m });
     }
     return send(res, 404, { error: "unbekannt" });
