@@ -542,6 +542,7 @@ function settingsSheet() {
     };
     const toggle = (icon, label, sub, key, def) => item(icon, label, sub, () => { setPref(key, pref(key, def) === "1" ? "0" : "1"); applyPrefs(); settingsSheet(); }, pref(key, def) === "1");
     sh.append(el("h3", "", "Einstellungen"));
+    if (S.me.full) sh.append(item("🧩", "Einrichtung", "E-Mail, Kalender, Dateien, Fotos …", () => { closeSheet(); openWizard(false); }), el("hr"));
     sh.append(el("div", "sec", "Darstellung"));
     seg("Design", THEMES, localStorage.getItem("theme") || "system", (k) => { localStorage.setItem("theme", k); applyTheme(); });
     seg("Schriftgröße", FONTS, pref("fs", "m"), (k) => { setPref("fs", k); applyPrefs(); });
@@ -719,6 +720,7 @@ async function start() {
   connect();
   refreshPush();
   installHint();
+  if (S.me.full && !S.me.setupDone) openWizard(true);
 }
 
 let installEv = null;

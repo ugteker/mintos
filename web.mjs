@@ -9,6 +9,7 @@ import { execFile } from "node:child_process";
 import { basename, extname, join } from "node:path";
 import * as webpush from "web-push";
 import QRCode from "qrcode";
+import { createSetup } from "./setup.mjs";
 
 const HOME = homedir();
 const BOT_DIR = join(HOME, "bot");
@@ -80,6 +81,7 @@ const STATIC = {
   "/index.html": ["index.html", "text/html; charset=utf-8"],
   "/app.js": ["app.js", "text/javascript; charset=utf-8"],
   "/style.css": ["style.css", "text/css; charset=utf-8"],
+  "/setup.js": ["setup.js", "text/javascript; charset=utf-8"],
   "/sw.js": ["sw.js", "text/javascript; charset=utf-8"],
   "/manifest.webmanifest": ["manifest.webmanifest", "application/manifest+json"],
   "/icon-192.png": ["icon-192.png", "image/png"],
@@ -377,6 +379,7 @@ export function initWeb(ctx) {
     req.on("error", fail);
   });
   const readJsonBody = async (req) => { try { return JSON.parse((await readBody(req, 65536)).toString("utf8") || "{}"); } catch { return {}; } };
+  const setup = createSetup({ send, readJsonBody, profDir, createPairCode, QRCode, publicUrl: PUBLIC_URL, isFull, log });
   const cookieOf = (req) => (req.headers.cookie ?? "").split(/;\s*/).map((s) => s.split("=")).find(([k]) => k === COOKIE)?.[1];
   function sessionOf(req) {
     const t = cookieOf(req);
@@ -452,7 +455,8 @@ export function initWeb(ctx) {
         return send(res, 200, { snapshots: quotaCache.data });
       } catch (e) { return send(res, 502, { error: String(e?.message ?? e).slice(0, 200) }); }
     }
-    if (p === "/api/me") return send(res, 200, { name: prof.name, id: prof.id, full: isFull(prof), ...(await modelInfo()) });
+    if (p.startsWith("/api/setup/")) return setup.handle(p, req, res, prof, sess);
+    if (p === "/api/me") return send(res, 200, { name: prof.name, id: prof.id, full: isFull(prof), owner: prof.role === "owner", setupDone: !!prof.setup_done, ...(await modelInfo()) });
     if (p === "/api/logout" && req.method === "POST") {
       delete sessions[sha(sess.token)];
       saveSessions();
