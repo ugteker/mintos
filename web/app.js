@@ -792,8 +792,9 @@ async function start() {
   $("#attach").hidden = !S.me.full;
   applyPrefs();
   const q = $("#quick");
-  for (const t of ["Menü", "Wie ist der Serverstatus?", "Was steht heute an?"]) {
-    const b = el("button", "chip", esc(t)); b.type = "button"; b.onclick = () => send(t); q.append(b);
+  const MAIL_Q = "Fasse meine wichtigen Mails der letzten Tage zusammen: Suche die ungelesenen und neueren Mails im Posteingang (search_mails, bei Bedarf read_mail), lasse Werbung und Newsletter weg und nenne je wichtiger Mail Absender, Betreff und in einem Satz den Inhalt. Biete danach bei Mails, die eine Antwort brauchen, einen Antwortentwurf an; gesendet wird nur nach meiner Freigabe.";
+  for (const [t, m] of [["Menü"], ["Wie ist der Serverstatus?"], ["Was steht heute an?"], ...(S.me.mail ? [["📧 Wichtige Mails", MAIL_Q]] : [])]) {
+    const b = el("button", "chip", esc(t)); b.type = "button"; b.onclick = () => send(m ?? t); q.append(b);
   }
   connect();
   refreshPush();

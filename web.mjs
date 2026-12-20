@@ -108,7 +108,7 @@ const isPrivateIp = (ip) => {
 
 export function initWeb(ctx) {
   const { log, profileOf, profDir, isFull, loadProfiles, handle, sendMenu, stopCommand, resetSession, fullModeCommand, watchdogCommand,
-    modelCommand, dropSession, categories, categoryOk, reloadSession, getModels, getQuota, applyModel, modelFor, cmdNote, loadSettings, enqueue, isMenuWord, MAX_UPLOAD, env } = ctx;
+    modelCommand, dropSession, categories, hasMail, categoryOk, reloadSession, getModels, getQuota, applyModel, modelFor, cmdNote, loadSettings, enqueue, isMenuWord, MAX_UPLOAD, env } = ctx;
   const PORT = Number(env.WEB_PORT || 8443);
   const CA_PORT = Number(env.WEB_CA_PORT || 8089);
   const PUBLIC_HOST = env.WEB_HOST || "192.168.1.68";
@@ -546,7 +546,7 @@ export function initWeb(ctx) {
       const mine = Object.entries(sessions).filter(([, s]) => s.pid === sess.pid).sort((a, b) => b[1].last - a[1].last);
       return send(res, 200, { devices: mine.map(([k, s]) => ({ ua: s.ua, created: s.created, last: s.last, via: s.via ?? "lan", current: k === sha(sess.token) })) });
     }
-    if (p === "/api/me") return send(res, 200, { name: prof.name, id: prof.id, full: isFull(prof), owner: prof.role === "owner", setupDone: !!prof.setup_done, tunnelUrl: tunnel.url(), dmUnread: rooms.total(prof.id), ...(await modelInfo(h.key)) });
+    if (p === "/api/me") return send(res, 200, { name: prof.name, id: prof.id, full: isFull(prof), owner: prof.role === "owner", setupDone: !!prof.setup_done, mail: !!hasMail(h.key), tunnelUrl: tunnel.url(), dmUnread: rooms.total(prof.id), ...(await modelInfo(h.key)) });
     if (p === "/api/logout" && req.method === "POST") {
       delete sessions[sha(sess.token)];
       saveSessions();
