@@ -6,6 +6,7 @@ const wzHelp = {
   calendar: "Die geheime iCal-Adresse findest du in den Kalender-Einstellungen deines Anbieters (Google: „Geheime Adresse im iCal-Format“).",
   files: "Der Arbeitsordner ist der Bereich, in dem der Assistent Dokumente sucht und ablegt. Sensible Ordner liest er nur mit deiner Freigabe.",
   photos: "In Immich: Kontoeinstellungen → API-Schlüssel → neuen Schlüssel erstellen.",
+  tunnel: "ngrok macht die App unterwegs über eine öffentliche HTTPS-Adresse erreichbar (auch als installierte App mit Benachrichtigungen). Schutz: Kopplung per Einmal-Link, Einrichtung bleibt nur im Heimnetz. Konto und Authtoken: dashboard.ngrok.com.",
   home: "In Home Assistant: Profil → Sicherheit → Langlebige Zugriffstokens. Der Assistent liest nur, er schaltet nichts.",
   people: "Jede Person bekommt einen eigenen Bereich und ein eigenes Profil. Der Kopplungslink gilt 15 Minuten und nur einmal.",
 };
@@ -91,7 +92,7 @@ function wzHub() {
   for (const s of st.steps) {
     const t = el("button", `wz-tile${s.done ? " done" : ""}`, `<span class="wz-ico">${s.icon}</span><b>${esc(s.title)}</b><small>${esc(s.desc)}</small>${s.done ? '<i class="wz-check">✓</i>' : ""}`);
     t.type = "button";
-    t.onclick = () => ({ mail: wzMail, calendar: wzCalendar, files: wzFiles, photos: wzPhotos, home: wzHome, people: wzPeople }[s.id]());
+    t.onclick = () => ({ mail: wzMail, calendar: wzCalendar, files: wzFiles, photos: wzPhotos, home: wzHome, tunnel: wzTunnel, people: wzPeople }[s.id]());
     grid.append(t);
   }
   body.append(grid);
@@ -211,6 +212,31 @@ function wzHome() {
   wzShell("🏠 Smart Home", wzBack, body, foot);
 }
 
+// ---- Fernzugriff (ngrok, nur Besitzer) ----
+function wzTunnel() {
+  const t = WZ.state.tunnel;
+  const body = el("div");
+  body.append(wzHelpBox("tunnel"));
+  const status = t.running ? `🟢 Aktiv: ${t.url}` : t.enabled ? `🟡 Wird gestartet …${t.error ? " (" + t.error + ")" : ""}` : "⚪ Aus";
+  body.append(el("div", "wz-homebox", `<span>🌐</span><b>${esc(status)}</b>`));
+  if (t.running) {
+    const link = el("input"); link.readOnly = true; link.value = t.url; link.onfocus = () => link.select(); body.append(link);
+  }
+  body.append(wzField(t.hasToken ? "Authtoken (gespeichert – nur zum Ändern eintragen)" : "ngrok-Authtoken", "wz-ntok", { type: "password" }));
+  body.append(wzField("Feste Domain (optional)", "wz-ndom", { value: t.domain, ph: "z. B. name.ngrok-free.app" }));
+  const on = wzBtn(t.enabled ? "Speichern & neu starten" : "Aktivieren", async () => {
+    const j = await wzSave("/api/setup/tunnel", { token: wzVal("wz-ntok"), domain: wzVal("wz-ndom"), enabled: true }, on, "Fernzugriff gespeichert");
+    if (j) { if (j.warn) toast(j.warn); wzTunnel(); }
+  });
+  const foot = el("div", "wz-stack"); foot.append(on);
+  if (t.enabled) foot.append(wzBtn("Ausschalten", async () => {
+    const r = await post("/api/setup/tunnel", { enabled: false });
+    if (r.ok) { await wzLoad(); wzTunnel(); } else toast("Fehler");
+  }, "ghost"));
+  foot.append(wzBtn("Zurück zur Übersicht", wzBack, "ghost"));
+  wzShell("🌐 Fernzugriff", wzBack, body, foot);
+}
+
 // ---- Personen (nur Besitzer) ----
 function wzPeople() {
   const st = WZ.state;
@@ -229,8 +255,8 @@ function wzPeople() {
   const foot = el("div", "wz-stack"); foot.append(add, wzBtn("Zurück zur Übersicht", wzBack, "ghost"));
   wzShell("👥 Personen", wzBack, body, foot);
 }
-async function wzPair(id) {
-  const r = await post("/api/setup/pair", { id, origin: location.origin });
+async function wzPair(id, origin) {
+  const r = await post("/api/setup/pair", { id, origin: origin || location.origin });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) return toast(j.error || "Fehler");
   const body = el("div", "wz-pair");
@@ -238,7 +264,10 @@ async function wzPair(id) {
   const qr = el("div", "qr-box"); qr.innerHTML = j.svg; body.append(qr);
   const link = el("input"); link.readOnly = true; link.value = j.link; link.onfocus = () => link.select(); body.append(link);
   const cp = wzBtn("Link kopieren", () => copy(j.link).then(() => toast("Kopiert")), "ghost");
-  const foot = el("div", "wz-stack"); foot.append(cp, wzBtn("Fertig", async () => { await wzLoad(); wzPeople(); }));
+  const foot = el("div", "wz-stack"); foot.append(cp);
+  const tu = WZ.state.tunnel;
+  if (tu?.running && tu.url !== (origin || location.origin)) foot.append(wzBtn("Link für unterwegs (ngrok)", () => wzPair(id, tu.url), "ghost"));
+  foot.append(wzBtn("Fertig", async () => { await wzLoad(); wzPeople(); }));
   wzShell("Kopplung", wzPeople, body, foot);
 }
 

@@ -74,7 +74,7 @@ const httpUrl = (u) => { try { const x = new URL(String(u)); return /^https?:$/.
 const slug = (s) => String(s).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss").toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 20);
 
 export function createSetup(ctx) {
-  const { send, readJsonBody, profDir, createPairCode, QRCode, publicUrl, isFull, log } = ctx;
+  const { tunnel, send, readJsonBody, profDir, createPairCode, QRCode, publicUrl, isFull, log } = ctx;
   const config = () => readJson(join(BOT_DIR, "config.json"), {});
 
   const calVars = (prof) => (Array.isArray(prof.mail?.calendar) ? prof.mail.calendar : prof.mail?.calendar ? [prof.mail.calendar] : []).filter((v) => VAR.test(v));
@@ -95,8 +95,10 @@ export function createSetup(ctx) {
         { id: "files", icon: "📁", title: "Dateien", desc: homeOk ? prof.home : "Arbeitsordner und sensible Ordner", done: homeOk },
         { id: "photos", icon: "🖼️", title: "Fotos (Immich)", desc: penv.IMMICH_API_KEY ? "Verbunden" : "Bildersuche in Immich", done: !!penv.IMMICH_API_KEY },
         ...(owner ? [{ id: "home", icon: "🏠", title: "Smart Home", desc: genv.HA_TOKEN ? "Home Assistant verbunden" : "Home Assistant (nur lesend)", done: !!genv.HA_TOKEN }] : []),
+        ...(owner ? [{ id: "tunnel", icon: "🌐", title: "Fernzugriff (ngrok)", desc: tunnel.state().running ? tunnel.state().url : tunnel.state().enabled ? "Wird gestartet …" : "Optional: App über eine öffentliche Adresse erreichen", done: tunnel.state().running }] : []),
         ...(owner ? [{ id: "people", icon: "👥", title: "Personen", desc: `${all.length} Profile`, done: all.length > 1 }] : []),
       ],
+      tunnel: owner ? tunnel.state() : undefined,
       people: owner ? all.map((q) => ({ id: q.id, name: q.name, role: q.role, web: !!q.keys?.some((k) => k.startsWith("wb:")) })) : undefined,
       providers: Object.fromEntries(Object.entries(PROVIDERS).map(([k, v]) => [k, { name: v.name, hint: v.hint, custom: k === "other" }])),
       mail: prof.mail && mailOn ? { user: penv[prof.mail.user], host: penv.MAIL_IMAP_HOST || "imap.gmail.com" } : null,
@@ -251,6 +253,22 @@ export function createSetup(ctx) {
       } catch { return send(res, 400, { error: "Home Assistant nicht erreichbar" }); }
       editEnv(GLOBAL_ENV, { HA_URL: url.origin, HA_TOKEN: token });
       return send(res, 200, { ok: true, restart: true, state: stateOf(mine, all) });
+    }
+
+    if (p === "/api/setup/tunnel") {
+      if (!owner) return send(res, 403, { error: "Nur der Besitzer" });
+      const token = clean(b.token, 200);
+      const domain = clean(b.domain, 120);
+      if (token && !/^[\w-]{20,200}$/.test(token)) return send(res, 400, { error: "Das Authtoken sieht ungültig aus" });
+      if (domain && !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(domain.replace(/^https?:\/\//, ""))) return send(res, 400, { error: "Ungültige Domain" });
+      if (b.enabled && !token && !tunnel.state().hasToken) return send(res, 400, { error: "Bitte zuerst das ngrok-Authtoken eintragen" });
+      try {
+        await tunnel.configure({ token, domain: b.domain === undefined ? undefined : domain, enabled: b.enabled });
+      } catch (e) { return send(res, 500, { error: `ngrok: ${clean(e?.message, 150)}` }); }
+      const st = tunnel.state();
+      if (b.enabled && !st.running) return send(res, 200, { ok: true, warn: st.error || "Tunnel startet noch – gleich noch einmal prüfen", state: stateOf(mine, all) });
+      log("Einrichtung: Fernzugriff", b.enabled ? "an" : "aus");
+      return send(res, 200, { ok: true, state: stateOf(mine, all) });
     }
 
     if (p === "/api/setup/person") {

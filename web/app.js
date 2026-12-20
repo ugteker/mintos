@@ -582,9 +582,23 @@ function settingsSheet() {
     sh.append(
       item("👤", S.me?.name || "Profil", "Namen ändern", () => nameSheet()),
       item("📱", "Weiteres Gerät koppeln", "QR-Code zum Anmelden scannen", () => qrSheet()),
+      item("🖥️", "Meine Geräte", "Wo du angemeldet bist (Heimnetz oder Tunnel)", () => devicesSheet()),
       item("🔑", "Zugriffstoken", "Neues Token erzeugen und kopieren", () => tokenSheet()),
       item("🚪", "Dieses Gerät abmelden", "Danach brauchst du einen neuen Kopplungslink", async () => { if (!confirm("Dieses Gerät abmelden? Zum erneuten Anmelden brauchst du einen neuen Kopplungslink.")) return; closeSheet(); await post("/api/logout").catch(() => {}); location.reload(); }),
     );
+  });
+}
+function devicesSheet() {
+  openSheet(async (sh) => {
+    sh.append(el("h3", "", "Meine Geräte"));
+    const r = await api("/api/devices");
+    const j = await r.json().catch(() => ({}));
+    for (const d of j.devices ?? []) {
+      const ua = d.ua || "";
+      const name = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" : /Mac/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "Gerät";
+      const when = new Date(d.last).toLocaleString("de-DE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+      sh.append(item(d.via === "tunnel" ? "🌐" : "🏠", name + (d.current ? " (dieses Gerät)" : ""), `${d.via === "tunnel" ? "Über Tunnel" : "Heimnetz"} · zuletzt ${when}`, () => {}));
+    }
   });
 }
 function nameSheet() {

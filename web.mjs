@@ -10,6 +10,7 @@ import { basename, extname, join } from "node:path";
 import * as webpush from "web-push";
 import QRCode from "qrcode";
 import { createSetup } from "./setup.mjs";
+import { createTunnel } from "./tunnel.mjs";
 import { createRooms } from "./rooms.mjs";
 
 const HOME = homedir();
@@ -111,6 +112,7 @@ export function initWeb(ctx) {
   const CA_PORT = Number(env.WEB_CA_PORT || 8089);
   const PUBLIC_HOST = env.WEB_HOST || "192.168.1.68";
   const HTTP_PORT = Number(env.WEB_HTTP_PORT || 8080);
+  const TUNNEL_PORT = Number(env.WEB_TUNNEL_PORT || 8081);
   const PUBLIC_URL = env.WEB_PUBLIC_URL || `http://${PUBLIC_HOST}:${HTTP_PORT}`;
 
   if (!existsSync(join(TLS_DIR, "server.key")) || !existsSync(join(TLS_DIR, "server.crt"))) {
@@ -410,7 +412,8 @@ export function initWeb(ctx) {
     hubFor: (pid) => { const k = webKeyOf(pid); return k ? hubOf(k) : null; },
     notify: (pid, title, body, cid) => { const k = webKeyOf(pid); return k ? notify(hubOf(k), { id: cid }, title, body, cid) : null; },
   });
-  const setup = createSetup({ send, readJsonBody, profDir, createPairCode, QRCode, publicUrl: PUBLIC_URL, isFull, log });
+  const tunnel = createTunnel({ log, port: TUNNEL_PORT });
+  const setup = createSetup({ tunnel, send, readJsonBody, profDir, createPairCode, QRCode, publicUrl: PUBLIC_URL, isFull, log });
   const cookieOf = (req) => (req.headers.cookie ?? "").split(/;\s*/).map((s) => s.split("=")).find(([k]) => k === COOKIE)?.[1];
   function sessionOf(req) {
     const t = cookieOf(req);
@@ -451,9 +454,14 @@ export function initWeb(ctx) {
     return createReadStream(file).pipe(res);
   }
 
+  const tunnelReq = new WeakSet();
   async function route(req, res) {
-    const ip = req.socket.remoteAddress;
-    if (!isPrivateIp(ip)) { res.destroy(); return; }
+    // Tunnel-Verkehr kommt ausschließlich über den eigenen Listener (nur 127.0.0.1, Port TUNNEL_PORT); keine Header-Auswertung für die Herkunft
+    const viaTunnel = tunnelReq.has(req.socket);
+    const direct = req.socket.remoteAddress;
+    if (!viaTunnel && !isPrivateIp(direct)) { res.destroy(); return; }
+    const ip = viaTunnel ? "tunnel" : direct;
+    const secure = !!req.socket.encrypted || (viaTunnel && req.headers["x-forwarded-proto"] === "https");
     const url = new URL(req.url, "https://x");
     const p = url.pathname;
     res.setHeader("Vary", "Cookie");
@@ -469,12 +477,12 @@ export function initWeb(ctx) {
 
     if (req.method === "POST") {
       const origin = req.headers.origin;
-      const self = `${req.socket.encrypted ? "https" : "http"}://${req.headers.host}`;
-      if ((origin && origin !== PUBLIC_URL && origin !== self) || req.headers["x-mw"] !== "1") return send(res, 403, { error: "verboten" });
+      const self = `${secure ? "https" : "http"}://${req.headers.host}`;
+      if ((origin && origin !== PUBLIC_URL && origin !== self && origin !== tunnel.url()) || req.headers["x-mw"] !== "1") return send(res, 403, { error: "verboten" });
     }
 
     if (p === "/api/pair" && req.method === "POST") {
-      if ((fails.get(ip) ?? []).filter((t) => Date.now() - t < 600000).length >= 10) return send(res, 429, { error: "zu viele Versuche" });
+      if ((fails.get(ip) ?? []).filter((t) => Date.now() - t < 600000).length >= (viaTunnel ? 5 : 10)) return send(res, 429, { error: "zu viele Versuche" });
       const b = await readJsonBody(req);
       const pairs = readJson(PAIRS_FILE, {});
       const hash = sha(String(b.code ?? "").trim());
@@ -491,10 +499,10 @@ export function initWeb(ctx) {
       const token = randomBytes(32).toString("base64url");
       const mine = Object.entries(sessions).filter(([, s]) => s.pid === entry.pid).sort((a, b2) => a[1].created - b2[1].created);
       while (mine.length >= MAX_DEVICES) delete sessions[mine.shift()[0]];
-      sessions[sha(token)] = { pid: entry.pid, created: Date.now(), last: Date.now(), ua: String(req.headers["user-agent"] ?? "").slice(0, 120) };
+      sessions[sha(token)] = { pid: entry.pid, created: Date.now(), last: Date.now(), ua: String(req.headers["user-agent"] ?? "").slice(0, 120), via: viaTunnel ? "tunnel" : "lan" };
       saveSessions();
       log("Web: Gerät gekoppelt für", entry.pid);
-      return send(res, 200, { ok: true }, "application/json", { "Set-Cookie": `${COOKIE}=${token}; Path=/; Max-Age=${SESSION_MS / 1000}; HttpOnly${req.socket.encrypted ? "; Secure" : ""}; SameSite=Strict` });
+      return send(res, 200, { ok: true }, "application/json", { "Set-Cookie": `${COOKIE}=${token}; Path=/; Max-Age=${SESSION_MS / 1000}; HttpOnly${secure ? "; Secure" : ""}; SameSite=Strict` });
     }
 
     const sess = sessionOf(req);
@@ -509,12 +517,17 @@ export function initWeb(ctx) {
       } catch (e) { return send(res, 502, { error: String(e?.message ?? e).slice(0, 200) }); }
     }
     if (p.startsWith("/api/rooms/")) return rooms.handle(p, req, res, url, { id: prof.id, name: prof.name });
+    if (p.startsWith("/api/setup/") && viaTunnel) return send(res, 403, { error: "Die Einrichtung ist nur im Heimnetz möglich" });
     if (p.startsWith("/api/setup/")) return setup.handle(p, req, res, prof, sess);
+    if (p === "/api/devices") {
+      const mine = Object.entries(sessions).filter(([, s]) => s.pid === sess.pid).sort((a, b) => b[1].last - a[1].last);
+      return send(res, 200, { devices: mine.map(([k, s]) => ({ ua: s.ua, created: s.created, last: s.last, via: s.via ?? "lan", current: k === sha(sess.token) })) });
+    }
     if (p === "/api/me") return send(res, 200, { name: prof.name, id: prof.id, full: isFull(prof), owner: prof.role === "owner", setupDone: !!prof.setup_done, dmUnread: rooms.total(prof.id), ...(await modelInfo(h.key)) });
     if (p === "/api/logout" && req.method === "POST") {
       delete sessions[sha(sess.token)];
       saveSessions();
-      return send(res, 200, { ok: true }, "application/json", { "Set-Cookie": `${COOKIE}=; Path=/; Max-Age=0; HttpOnly${req.socket.encrypted ? "; Secure" : ""}; SameSite=Strict` });
+      return send(res, 200, { ok: true }, "application/json", { "Set-Cookie": `${COOKIE}=; Path=/; Max-Age=0; HttpOnly${secure ? "; Secure" : ""}; SameSite=Strict` });
     }
     const convOf = (id) => h.convs.get(String(id ?? ""));
     if (p === "/api/convs") return send(res, 200, { convs: convList(h) });
@@ -724,6 +737,10 @@ export function initWeb(ctx) {
   const server = https.createServer({ key: readFileSync(join(TLS_DIR, "server.key")), cert: readFileSync(join(TLS_DIR, "server.crt")) }, handler);
   server.on("error", (e) => log("Web-Server:", e?.message ?? e));
   server.listen(PORT, "0.0.0.0", () => log(`Web-Kanal (HTTPS) läuft auf Port ${PORT}`));
+  tunnel.launch();
+  // Eigener Listener für den Tunnel: nur lokal erreichbar, nur ngrok verbindet sich hierher
+  http.createServer((req, res) => { if (!tunnel.active() && !tunnel.state().starting) return res.destroy(); tunnelReq.add(req.socket); handler(req, res); })
+    .on("error", (e) => log("Web-Tunnelport:", e?.message ?? e)).listen(TUNNEL_PORT, "127.0.0.1");
   // Ohne vertrauenswürdiges Zertifikat: gleicher Handler über HTTP (nur private Adressen; kein Push/Service Worker)
   http.createServer(handler).on("error", (e) => log("Web-HTTP:", e?.message ?? e)).listen(HTTP_PORT, "0.0.0.0", () => log(`Web-Kanal (HTTP) läuft auf Port ${HTTP_PORT}`));
 
