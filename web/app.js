@@ -279,6 +279,7 @@ async function openConv(id) {
 }
 const curConv = () => S.convs.find((c) => c.id === S.cur);
 function updateTitle() {
+  $("#btn-quick").hidden = !!S.room;
   if (S.room) { const n = R.info?.title ?? ""; $("#title-text").textContent = n; document.title = `${n} – mintos`; return; }
   const c = curConv();
   $("#title-text").textContent = c ? c.title : "mintos";
@@ -508,9 +509,9 @@ const item = (icon, label, sub, fn, tick) => {
   return b;
 };
 $("#model-line").onclick = () => modelSheet();
+$("#btn-quick").onclick = () => send("menü");
 $("#btn-menu").onclick = () => openSheet((sh) => {
   sh.append(
-    item("🧭", "Menü mit Aktionen", "Was kann ich für dich tun?", () => { closeSheet(); send("menü"); }),
     item("👥", "Person einladen …", "Dieses Gespräch gemeinsam nutzen", () => { closeSheet(); rmPlus(); }),
     item("🧹", "Dieses Gespräch leeren", "Verlauf und KI-Gedächtnis dieses Gesprächs vergessen", () => { closeSheet(); if (confirm("Dieses Gespräch leeren?")) send("/neu"); }),
   );
