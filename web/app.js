@@ -513,8 +513,6 @@ $("#btn-menu").onclick = () => openSheet((sh) => {
     item("🧭", "Menü mit Aktionen", "Was kann ich für dich tun?", () => { closeSheet(); send("menü"); }),
     item("👥", "Person einladen …", "Dieses Gespräch gemeinsam nutzen", () => { closeSheet(); rmPlus(); }),
     item("🧹", "Dieses Gespräch leeren", "Verlauf und KI-Gedächtnis dieses Gesprächs vergessen", () => { closeSheet(); if (confirm("Dieses Gespräch leeren?")) send("/neu"); }),
-    el("hr"),
-    item("🚪", "Dieses Gerät abmelden", null, async () => { closeSheet(); await post("/api/logout").catch(() => {}); location.reload(); }),
   );
 });
 let infoAt = 0;
@@ -590,7 +588,7 @@ function settingsSheet() {
       item("👤", S.me?.name || "Profil", "Namen ändern", () => nameSheet()),
       item("📱", "Weiteres Gerät koppeln", "QR-Code zum Anmelden scannen", () => qrSheet()),
       item("🔑", "Zugriffstoken", "Neues Token erzeugen und kopieren", () => tokenSheet()),
-      item("🚪", "Dieses Gerät abmelden", null, async () => { closeSheet(); await post("/api/logout").catch(() => {}); location.reload(); }),
+      item("🚪", "Dieses Gerät abmelden", "Danach brauchst du einen neuen Kopplungslink", async () => { if (!confirm("Dieses Gerät abmelden? Zum erneuten Anmelden brauchst du einen neuen Kopplungslink.")) return; closeSheet(); await post("/api/logout").catch(() => {}); location.reload(); }),
     );
   });
 }
