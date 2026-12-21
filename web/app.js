@@ -341,7 +341,7 @@ async function send(text, again) {
   if (!again) { S.uploads = []; renderPending(); }
   S.stick = true;
   if (S.room) return rmSend(text, files);
-  await post("/api/send", { c: S.cur, text, files }).catch(() => toast("Senden fehlgeschlagen"));
+  await post("/api/send", { c: S.cur, text, files, fact: S.fact }).catch(() => toast("Senden fehlgeschlagen"));
 }
 $("#composer").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -702,6 +702,29 @@ async function modelSheet() {
   }
 }
 
+S.fact = localStorage.getItem("mw-fact") === "1";
+const paintFact = () => { const b = $("#btn-fact"); b.classList.toggle("on", S.fact); b.setAttribute("aria-pressed", S.fact); };
+$("#btn-fact").onclick = () => { S.fact = !S.fact; localStorage.setItem("mw-fact", S.fact ? "1" : "0"); paintFact(); toast(S.fact ? "Faktencheck an: Antworten werden im Web geprüft" : "Faktencheck aus"); };
+paintFact();
+const EFF = { "": "Standard", low: "Niedrig", medium: "Mittel", high: "Hoch", xhigh: "Sehr hoch" };
+const EFF_SUB = { "": "Das Modell entscheidet selbst", low: "Schnell, für einfache Fragen", medium: "Ausgewogen", high: "Gründlicher, langsamer", xhigh: "Maximal gründlich, am langsamsten" };
+async function loadEffort() {
+  try { S.effort = (await (await api("/api/effort")).json()).effort ?? ""; } catch { S.effort = S.effort ?? ""; }
+  $("#effort-lbl").textContent = EFF[S.effort] ?? "Standard"; $("#btn-effort").dataset.set = S.effort ? "1" : "";
+}
+$("#btn-effort").onclick = () => openSheet((sh) => {
+  sh.append(el("h3", "", "Denkaufwand"));
+  if (S.me?.model === "auto") sh.append(el("p", "wz-lead", "Im Modus „Auto“ wählt die KI den Aufwand selbst. Die Einstellung gilt, sobald du ein festes Modell wählst."));
+  for (const k of Object.keys(EFF)) sh.append(item("🧠", EFF[k], EFF_SUB[k], async () => {
+    closeSheet();
+    const r = await post("/api/effort", { effort: k }).catch(() => null);
+    if (!r?.ok) return toast("Wechsel fehlgeschlagen");
+    const j = await r.json().catch(() => ({}));
+    S.effort = k; $("#effort-lbl").textContent = EFF[k]; $("#btn-effort").dataset.set = k ? "1" : "";
+    toast(j.auto && k ? "Gespeichert – wirkt nur bei fest gewähltem Modell (nicht Auto)" : j.applied === false ? "Gespeichert – wirkt bei einigen Modellen nicht" : "Denkaufwand: " + EFF[k]);
+  }, (S.effort ?? "") === k));
+});
+
 // ---- Push ----
 const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
 let pushOn = false;
@@ -867,6 +890,7 @@ async function start() {
   $("#attach").hidden = !S.me.full;
   applyPrefs();
   connect();
+  loadEffort();
   refreshPush();
   if (standalone) autoPush(); else installHint();
   rmLoad();

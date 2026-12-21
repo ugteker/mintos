@@ -108,7 +108,7 @@ const isPrivateIp = (ip) => {
 
 export function initWeb(ctx) {
   const { log, profileOf, profDir, isFull, loadProfiles, handle, sendMenu, stopCommand, resetSession, fullModeCommand, watchdogCommand,
-    modelCommand, dropSession, categories, hasMail, setHasPush, categoryOk, reloadSession, getModels, getQuota, applyModel, modelFor, cmdNote, loadSettings, enqueue, isMenuWord, MAX_UPLOAD, env } = ctx;
+    modelCommand, dropSession, categories, hasMail, setHasPush, categoryOk, reloadSession, getModels, getQuota, applyModel, modelFor, effortFor, applyEffort, cmdNote, loadSettings, enqueue, isMenuWord, MAX_UPLOAD, env } = ctx;
   const PORT = Number(env.WEB_PORT || 8443);
   const CA_PORT = Number(env.WEB_CA_PORT || 8089);
   const PUBLIC_HOST = env.WEB_HOST || "192.168.1.68";
@@ -344,7 +344,7 @@ export function initWeb(ctx) {
 
   // ---- Eingehende Nachrichten (gleiche Befehle wie in Signal) ----
   const safeName = (n) => String(n ?? "datei").replace(/[^\w.\-]+/g, "_").slice(-80) || "datei";
-  function incoming(h, c, text, fileNames) {
+  function incoming(h, c, text, fileNames, fact) {
     const ch = c.ch;
     const P = profDir(h.key);
     const full = isFull(profileOf(h.key));
@@ -375,7 +375,8 @@ export function initWeb(ctx) {
       ? "Ich habe dir ein Foto geschickt. Beschreibe kurz, was darauf zu sehen ist."
       : "Ich habe dir eine Datei geschickt. Fasse sie kurz zusammen.";
     const prompt = files.length ? `${text || fallback} (Datei: ${files.map((f) => f.path).join(", ")})` : text;
-    return handle(ch, prompt, files.map((f) => f.path));
+    const FACT = "[Faktencheck aktiv: Prüfe alle überprüfbaren Aussagen dieser Antwort vorher mit fetch_web (mindestens zwei Quellen, wenn möglich), nenne die Quellen mit Link und kennzeichne Nichtgeprüftes oder Widersprüche ausdrücklich. Rate nicht.] ";
+    return handle(ch, fact && !text.startsWith("/") ? FACT + prompt : prompt, files.map((f) => f.path));
   }
 
   // ---- HTTP ----
@@ -621,7 +622,7 @@ export function initWeb(ctx) {
       const c = convOf(b.c);
       if (!c) return send(res, 404, { error: "Gespräch nicht gefunden" });
       send(res, 200, { ok: true });
-      Promise.resolve(incoming(h, c, b.text, Array.isArray(b.files) ? b.files : [])).catch((e) => log("Web-Eingang:", e?.message ?? e));
+      Promise.resolve(incoming(h, c, b.text, Array.isArray(b.files) ? b.files : [], !!b.fact)).catch((e) => log("Web-Eingang:", e?.message ?? e));
       return;
     }
     if (p === "/api/upload" && req.method === "POST") {
@@ -668,6 +669,17 @@ export function initWeb(ctx) {
 
     if (p === "/api/models") {
       try { return send(res, 200, { current: modelFor(h.key), models: await getModels() }); } catch { return send(res, 502, { error: "Modellliste nicht verfügbar" }); }
+    }
+    if (p === "/api/effort") {
+      if (req.method === "POST") {
+        const b = await readJsonBody(req);
+        const eff = b.effort === "" || b.effort == null ? "" : String(b.effort);
+        if (eff && !["low", "medium", "high", "xhigh"].includes(eff)) return send(res, 400, { error: "unbekannte Stufe" });
+        const ok = await enqueue(() => applyEffort(eff, h.key));
+        cmdNote(h.key, `Denkaufwand auf „${eff || "Standard"}“ gestellt`);
+        return send(res, 200, { ok: true, effort: eff, applied: !!ok, auto: modelFor(h.key) === "auto" });
+      }
+      return send(res, 200, { effort: loadSettings().efforts?.[profileOf(h.key).id] ?? "", auto: modelFor(h.key) === "auto" });
     }
     if (p === "/api/model" && req.method === "POST") {
       const b = await readJsonBody(req);

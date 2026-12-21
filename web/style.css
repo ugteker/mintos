@@ -380,3 +380,12 @@ html, body { position: fixed; inset: 0; width: 100%; overflow: hidden; overscrol
 .wz-step { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; padding: 12px; margin: 6px 0; border: 1px solid rgba(128,128,128,.3); border-radius: 12px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .wz-step .wz-ic { font-size: 20px; }
 .wz-step small { display: block; opacity: .65; word-break: break-all; }
+.effort-btn { border: 1px solid rgba(128,128,128,.35); background: transparent; color: inherit; border-radius: 16px; padding: 4px 10px; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.effort-btn.on { background: var(--accent, #3b8f6b); color: #fff; border-color: transparent; }
+.bar { min-width: 0; }
+.effort-btn { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 520px) {
+  .effort-btn .eb-t, #effort-lbl { display: none; }
+  .effort-btn { padding: 6px 10px; }
+}
+@media (max-width: 520px) { #btn-effort[data-set="1"] #effort-lbl { display: inline; } }

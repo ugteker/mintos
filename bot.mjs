@@ -1516,6 +1516,7 @@ const SYSTEM_HINT = [
   "Wenn der Nutzer ein Briefing einrichten will und Angaben fehlen, biete Optionen zum Antippen an, immer nur eine Frage auf einmal: zuerst per Mehrfachauswahl die Inhalte (nur tatsächlich verfügbare, siehe Hinweis „Briefing-Inhalte“), dann den Rhythmus (täglich, werktags, wöchentlich) und die Uhrzeit (zum Beispiel 06:30, 07:00, 08:00). Lege das Briefing erst nach einer kurzen Bestätigung an.",
   "Der Nutzer kann bei jeder Auswahl auch frei antworten. Weise bei Auswahlfragen kurz darauf hin (zum Beispiel: 'oder schreib es frei'), und akzeptiere freie Antworten wie eine gewählte Option.",
   "Wiederkehrende Briefings legst du mit create_briefing an (auch list_briefings, update_briefing). Der Auftrag wird zur Zeit an eine eingeschränkte KI geschickt, die nur server_status, ha_status, ha_history (Verläufe, kWh, Leistungsphasen), show_events (alle Kalender der Person), fetch_web, offene Erinnerungen und, falls für die Person freigegeben, search_mails und read_mail (nur lesend) nutzen kann und nichts freigeben lassen kann. Nach dem Lesen einer Mail ist fetch_web im Briefing gesperrt. Formuliere den Auftrag eigenständig und konkret; sage dem Nutzer ehrlich, wenn gewünschte Inhalte nicht verfügbar sind. Jedes Briefing läuft höchstens einmal täglich; mehrere Zeiten am Tag legst du als mehrere Briefings an (pro Person bis zu zehn).",
+  "Faktentreue: Bei überprüfbaren Fakten (Zahlen, Daten, Preise, Gesetze, Personen, Versionen, Zitate, Aktuelles) rate nie. Prüfe sie vorher mit fetch_web, sofern es nicht um Allgemeinwissen geht, und nenne die Quelle mit Link. Kannst oder willst du nicht prüfen, sage offen „aus dem Gedächtnis, nicht geprüft“ oder „das weiß ich nicht sicher“. Erfinde nie Quellen, Links, Zahlen oder Zitate.",
   "Wenn du dem Nutzer eine Auswahl anbietest (zum Beispiel Ja oder Nein), hänge als letzte Zeile deiner Antwort genau diese Form an: [[Option1|Option2]], mit höchstens vier kurzen Optionen. Schreibe die Optionen nicht zusätzlich in den Text.",
 ].join(" ");
 
@@ -1529,6 +1530,8 @@ const modelFor = (key) => {
   try { return s.models?.[pid(profileOf(key))] ?? s.model ?? "auto"; } catch { return s.model ?? "auto"; }
 };
 const loadSettings = () => { try { return { model: "auto", ...JSON.parse(readFileSync(SETTINGS_FILE, "utf8")) }; } catch { return { model: "auto" }; } };
+const EFFORTS = ["low", "medium", "high", "xhigh"];
+const effortFor = (key) => { try { if (modelFor(key) === "auto") return undefined; const e = loadSettings().efforts?.[pid(profileOf(key))]; return EFFORTS.includes(e) ? e : undefined; } catch { return undefined; } };
 const saveSettings = (s) => writeFileSync(SETTINGS_FILE, JSON.stringify(s), { mode: 0o600 });
 
 const GUEST_HINT = [
@@ -1620,11 +1623,11 @@ const sessions = new Map();
 const CATEGORIES = [
   { id: "allgemein", icon: "💬", label: "Allgemein", desc: "Alltag, Fragen, alles Übrige", hint: "" },
   { id: "code", icon: "💻", label: "Programmieren", desc: "Code schreiben, lesen, Fehler suchen", hint: "Schwerpunkt dieses Gesprächs: Programmieren. Antworte technisch präzise, zeige Code in Codeblöcken mit Sprachangabe, erkläre Fehlerursachen kurz und nenne Annahmen (Sprache, Version, Umgebung). Bevorzuge kleine, lauffähige Beispiele und frage bei unklaren Anforderungen gezielt nach." },
-  { id: "wissen", icon: "🎓", label: "Wissenschaftliches Arbeiten", desc: "Recherche, Gliederung, Zitieren, Texte", hint: "Schwerpunkt dieses Gesprächs: wissenschaftliches Arbeiten. Schreibe sachlich und präzise, trenne Belegtes von Vermutungen, nenne Quellen mit Autor, Jahr und Link, wenn du sie kennst oder abrufst, und erfinde nie Quellen oder Zitate. Hilf bei Fragestellung, Gliederung, Methodik, Argumentation und einheitlicher Zitierweise; frage nach dem Zitierstil, wenn er nicht klar ist." },
+  { id: "wissen", icon: "🎓", label: "Wissenschaftliches Arbeiten", desc: "Recherche, Gliederung, Zitieren, Texte", hint: "Schwerpunkt dieses Gesprächs: wissenschaftliches Arbeiten. Schreibe sachlich und präzise, trenne Belegtes von Vermutungen, nenne Quellen mit Autor, Jahr und Link, wenn du sie kennst oder abrufst, und erfinde nie Quellen oder Zitate; prüfe Fakten mit fetch_web, bevor du sie als gesichert darstellst. Hilf bei Fragestellung, Gliederung, Methodik, Argumentation und einheitlicher Zitierweise; frage nach dem Zitierstil, wenn er nicht klar ist." },
   { id: "geist", icon: "📖", label: "Philosophie & Geisteswissenschaften", desc: "Essays, Argumentation, Textarbeit", hint: "Schwerpunkt dieses Gesprächs: Philosophie und Geisteswissenschaften. Argumentiere begrifflich genau, stelle Positionen fair und in ihrer stärksten Form dar, trenne Textauslegung von eigener Kritik und lege Prämissen und Schlussfolgerungen offen. Beziehe dich auf Primärtexte mit Stellenangabe, nenne Autor, Werk und Jahr und erfinde keine Zitate oder Seitenzahlen. Schreibe in klarer, essayistischer Prosa statt in Stichpunkten, sofern nichts anderes verlangt ist." },
   { id: "buero", icon: "📝", label: "Schreiben & Büro", desc: "Briefe, Mails, Dokumente, Tabellen", hint: "Schwerpunkt dieses Gesprächs: Schreiben und Büroarbeit. Formuliere klar, höflich und im passenden Ton, liefere fertige Textentwürfe statt Ratschläge und fasse lange Texte knapp zusammen. Erzeuge Dokumente (Word, PDF, Excel) mit den vorhandenen Werkzeugen, wenn das Ergebnis eine Datei sein soll." },
   { id: "haus", icon: "🏠", label: "Haus & Technik", desc: "Server, Home Assistant, Strom, Geräte", hint: "Schwerpunkt dieses Gesprächs: Haus und Technik (Heimserver, Home Assistant, Strom und Wärmepumpe, Geräte). Nenne konkrete Werte mit Einheit und Zeitraum, prüfe sie mit den vorhandenen Werkzeugen, bevor du Aussagen machst, und gib bei Störungen zuerst die wahrscheinlichste Ursache und den nächsten Prüfschritt an." },
-  { id: "recherche", icon: "🔎", label: "Recherche", desc: "Im Web nachschlagen, vergleichen", hint: "Schwerpunkt dieses Gesprächs: Recherche. Suche im Web mit fetch_web, vergleiche mehrere Quellen, nenne die Quellen mit Link und Datum und kennzeichne Unsicherheit. Fasse Ergebnisse zuerst in zwei bis drei Sätzen zusammen und liefere danach die Details." },
+  { id: "recherche", icon: "🔎", label: "Recherche", desc: "Im Web nachschlagen, vergleichen", hint: "Schwerpunkt dieses Gesprächs: Recherche. Suche im Web mit fetch_web, vergleiche mehrere Quellen, nenne die Quellen mit Link und Datum und kennzeichne Unsicherheit. Behaupte nichts Überprüfbares ohne Beleg aus mindestens zwei Quellen; wenn sich Quellen widersprechen, sage das. Fasse Ergebnisse zuerst in zwei bis drei Sätzen zusammen und liefere danach die Details." },
   { id: "lernen", icon: "📚", label: "Lernen & Erklären", desc: "Verstehen, üben, Beispiele", hint: "Schwerpunkt dieses Gesprächs: Lernen und Erklären. Erkläre Schritt für Schritt in einfacher Sprache, nutze Beispiele und Vergleiche, prüfe das Verständnis mit kurzen Rückfragen oder Übungsaufgaben und gib Lösungen erst nach einem Versuch, außer der Nutzer will sie direkt." },
 ];
 // Außer bei Programmieren und Allgemein tritt der programmierlastige Standardtext (Identität, Code-Regeln) zurück
@@ -1680,10 +1683,12 @@ async function getSession(ch) {
       streaming: true,
       systemMessage: categorySystem(ch.category?.(), hint),
     });
-    if (model !== "auto") await s.setModel(model).catch((e) => log("Modellwahl fehlgeschlagen:", e?.message ?? e));
+    const eff = effortFor(ch.key);
+    if (model !== "auto" || eff) await s.setModel(model, eff ? { reasoningEffort: eff } : undefined).catch((e) => log("Modellwahl fehlgeschlagen:", e?.message ?? e));
   } catch {
     s = await client.createSession({
       model,
+      ...(effortFor(ch.key) ? { reasoningEffort: effortFor(ch.key) } : {}),
       sessionId: id,
       permissions,
       tools: myTools,
@@ -2199,11 +2204,32 @@ async function applyModel(m, key) {
   for (const [id, s] of sessions) {
     if (who) { const k = sessCtx.get(id)?.ch?.key; if (!k || pid(profileOf(k)) !== who) continue; }
     try {
-      let r = await s.switchModel(m.id);
-      if (r?.status === "confirmation_required") r = await s.switchModel(m.id, { compactionDecision: "compact" });
+      const eo = m.id !== "auto" && who && effortFor(key) ? { reasoningEffort: effortFor(key) } : {};
+      let r = await s.switchModel(m.id, eo).catch(() => s.switchModel(m.id));
+      if (r?.status === "confirmation_required") r = await s.switchModel(m.id, { ...eo, compactionDecision: "compact" });
       if (r?.status && r.status !== "applied") log("Modellwechsel", id, r.status);
     } catch (e) { log("Modellwechsel", id, e?.message ?? e); }
   }
+}
+
+async function applyEffort(eff, key) {
+  const s0 = loadSettings();
+  const who = pid(profileOf(key));
+  const efforts = { ...(s0.efforts ?? {}) };
+  if (eff) efforts[who] = eff; else delete efforts[who];
+  saveSettings({ ...s0, efforts });
+  const model = modelFor(key);
+  if (model === "auto") return true;
+  let fail = 0;
+  for (const [id, s] of sessions) {
+    const k = sessCtx.get(id)?.ch?.key;
+    if (!k || pid(profileOf(k)) !== who) continue;
+    try {
+      let r = await s.switchModel(model, eff ? { reasoningEffort: eff } : undefined);
+      if (r?.status === "confirmation_required") r = await s.switchModel(model, { ...(eff ? { reasoningEffort: eff } : {}), compactionDecision: "compact" });
+    } catch (e) { fail++; log("Effort-Wechsel", id, e?.message ?? e); }
+  }
+  return fail === 0;
 }
 
 function fullModeCommand(ch, arg) {
@@ -2978,7 +3004,7 @@ if (TG_ON) bot.api.setMyCommands([
 try {
   webApi = initWeb({
     log, profileOf, profDir, isFull, loadProfiles, handle, sendMenu, stopCommand, resetSession, fullModeCommand, watchdogCommand,
-    modelCommand: sgModelCommand, dropSession, setHasPush: (f) => { webHasPush = f; }, categories: CATEGORIES, hasMail: (key) => !!mailAccount(key), categoryOk, reloadSession, modelFor, getModels, getQuota: async () => (await client.rpc.account.getQuota({})).quotaSnapshots, applyModel, cmdNote, loadSettings, enqueue, isMenuWord, MAX_UPLOAD, env,
+    modelCommand: sgModelCommand, dropSession, setHasPush: (f) => { webHasPush = f; }, categories: CATEGORIES, hasMail: (key) => !!mailAccount(key), categoryOk, reloadSession, modelFor, effortFor, applyEffort, getModels, getQuota: async () => (await client.rpc.account.getQuota({})).quotaSnapshots, applyModel, cmdNote, loadSettings, enqueue, isMenuWord, MAX_UPLOAD, env,
   });
 } catch (e) { log("Web-Kanal:", e?.message ?? e); }
 if (SIGNAL_ALLOWED.length) sgListen();
