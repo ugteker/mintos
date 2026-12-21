@@ -702,7 +702,7 @@ async function modelSheet() {
   }
 }
 
-S.fact = localStorage.getItem("mw-fact") === "1";
+S.fact = localStorage.getItem("mw-fact") !== "0";
 const paintFact = () => { const b = $("#btn-fact"); b.classList.toggle("on", S.fact); b.setAttribute("aria-pressed", S.fact); };
 $("#btn-fact").onclick = () => { S.fact = !S.fact; localStorage.setItem("mw-fact", S.fact ? "1" : "0"); paintFact(); toast(S.fact ? "Faktencheck an: Antworten werden im Web geprüft" : "Faktencheck aus"); };
 paintFact();
