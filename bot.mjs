@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { Bot, InlineKeyboard, InputFile } from "grammy";
 import MarkdownIt from "markdown-it";
 import { CopilotClient, defineTool } from "@microsoft/copilot-sdk";
@@ -1668,15 +1669,71 @@ const CATEGORIES = [
   { id: "lernen", icon: "📚", label: "Lernen & Erklären", desc: "Verstehen, üben, Beispiele", hint: "Schwerpunkt dieses Gesprächs: Lernen und Erklären. Erkläre Schritt für Schritt in einfacher Sprache, nutze Beispiele und Vergleiche, prüfe das Verständnis mit kurzen Rückfragen oder Übungsaufgaben und gib Lösungen erst nach einem Versuch, außer der Nutzer will sie direkt." },
 ];
 // Außer bei Programmieren und Allgemein tritt der programmierlastige Standardtext (Identität, Code-Regeln) zurück
-const nonCodeCategory = (id) => !!id && id !== "allgemein" && id !== "code" && categoryOk(id);
-const categorySystem = (id, hint) => nonCodeCategory(id)
+const CAT_HINT_MAX = 1500;
+const CAT_MAX_CUSTOM = 12;
+const catFile = (key) => join(profDir(key).dir, "kategorien.json");
+// pro Person: eigene Kategorien (custom) und geänderte Texte der vorhandenen (over: id → Hinweistext)
+function catStore(key) {
+  try {
+    const d = JSON.parse(readFileSync(catFile(key), "utf8"));
+    return { custom: Array.isArray(d.custom) ? d.custom : [], over: d.over && typeof d.over === "object" ? d.over : {} };
+  } catch { return { custom: [], over: {} }; }
+}
+function categoriesFor(key) {
+  const s = key ? catStore(key) : { custom: [], over: {} };
+  return [
+    ...CATEGORIES.map((c) => ({ ...c, def: c.hint, hint: typeof s.over[c.id] === "string" ? s.over[c.id] : c.hint, edited: typeof s.over[c.id] === "string" })),
+    ...s.custom.map((c) => ({ ...c, custom: true })),
+  ];
+}
+const categoryOk = (id, key) => categoriesFor(key).some((c) => c.id === id);
+const nonCodeCategory = (id, key) => !!id && id !== "allgemein" && id !== "code" && categoryOk(id, key);
+const categorySystem = (id, hint, key) => nonCodeCategory(id, key)
   ? { mode: "customize", sections: { identity: { action: "replace", content: "Du bist mintos, ein persönlicher Assistent für Alltag, Büro und Wissensarbeit. Programmieren ist nur eines von vielen Themen; stelle dich auf das Gebiet des Gesprächs ein und liefere Texte, Argumente und Erklärungen statt Code, wenn nichts anderes verlangt ist." }, code_change_rules: { action: "remove" } }, content: hint }
   : { mode: "append", content: hint };
-const categoryOk = (id) => CATEGORIES.some((c) => c.id === id);
-const categoryHint = (id) => {
-  const c = CATEGORIES.find((q) => q.id === id);
+const categoryHint = (id, key) => {
+  const c = categoriesFor(key).find((q) => q.id === id);
   return c?.hint ? `\n\nGesprächskategorie „${c.label}“. ${c.hint} Das ändert weder deine Rechte noch die übrigen Regeln.` : "";
 };
+// op: save {id?, icon, label, desc, hint} | reset {id} | delete {id}; liefert { ok, id } oder { error }
+async function categoryOp(key, op) {
+  const s = catStore(key);
+  const clean = (v, n) => String(v ?? "").replace(/\r\n/g, "\n").trim().slice(0, n);
+  let id = clean(op.id, 20);
+  if (op.op === "save") {
+    const hint = clean(op.hint, CAT_HINT_MAX + 1);
+    if (hint.length > CAT_HINT_MAX) return { error: `Höchstens ${CAT_HINT_MAX} Zeichen` };
+    if (SECRET_LIKE.test(hint)) return { error: "Das sieht nach Zugangsdaten aus – bitte keine Geheimnisse eintragen" };
+    if (CATEGORIES.some((c) => c.id === id)) {
+      if (hint === CATEGORIES.find((c) => c.id === id).hint) delete s.over[id]; else s.over[id] = hint;
+    } else {
+      const label = clean(op.label, 40);
+      if (!label) return { error: "Bitte einen Namen eingeben" };
+      if (!hint) return { error: "Bitte einen Kontext-Prompt eingeben" };
+      const rec = { id, icon: clean(op.icon, 4) || "⭐", label, desc: clean(op.desc, 80), hint };
+      const i = s.custom.findIndex((c) => c.id === id);
+      if (i >= 0) s.custom[i] = rec;
+      else {
+        if (s.custom.length >= CAT_MAX_CUSTOM) return { error: `Höchstens ${CAT_MAX_CUSTOM} eigene Kategorien` };
+        rec.id = id = "c" + randomBytes(4).toString("hex");
+        s.custom.push(rec);
+      }
+    }
+  } else if (op.op === "reset") {
+    delete s.over[id];
+  } else if (op.op === "delete") {
+    if (!s.custom.some((c) => c.id === id)) return { error: "Nur eigene Kategorien lassen sich löschen" };
+    s.custom = s.custom.filter((c) => c.id !== id);
+  } else return { error: "unbekannte Aktion" };
+  writeFileSync(catFile(key), JSON.stringify(s), { mode: 0o600 });
+  const who = pid(profileOf(key));
+  for (const sid of [...sessions.keys()]) {
+    const k = sessCtx.get(sid)?.ch?.key;
+    if (!k || pid(profileOf(k)) !== who || running.has(sid)) continue;
+    await reloadSession(sid);
+  }
+  return { ok: true, id };
+}
 // Sitzung im Speicher verwerfen (Verlauf bleibt): beim nächsten Aufruf wird sie mit aktuellem Systemtext fortgesetzt
 async function reloadSession(id) {
   const s = sessions.get(id);
@@ -1709,7 +1766,7 @@ async function getSession(ch) {
     hint = GUEST_HINT + (mayFiles ? ` Du darfst außerdem Dateien im Bereich ${a.home} mit search_files, send_file, save_file, append_file und edit_docx nutzen; sensible Ordner (${sensList}) nur mit Freigabe des Nutzers. Ordner #recycle und $RECYCLE.BIN ignorierst du.` : "");
   }
   hint += loadContext(ch.key);
-  hint += categoryHint(ch.category?.());
+  hint += categoryHint(ch.category?.(), ch.key);
   hint += instructionsHint(ch.key);
   const workDir = profDir(ch.key).dir;
   let s;
@@ -1719,7 +1776,7 @@ async function getSession(ch) {
       tools: myTools,
       imageGeneration: { enabled: owner },
       streaming: true,
-      systemMessage: categorySystem(ch.category?.(), hint),
+      systemMessage: categorySystem(ch.category?.(), hint, ch.key),
     });
     const eff = effortFor(ch.key);
     if (model !== "auto" || eff) await s.setModel(model, eff ? { reasoningEffort: eff } : undefined).catch((e) => log("Modellwahl fehlgeschlagen:", e?.message ?? e));
@@ -1733,7 +1790,7 @@ async function getSession(ch) {
       imageGeneration: { enabled: owner },
       workingDirectory: workDir,
       streaming: true,
-      systemMessage: categorySystem(ch.category?.(), hint),
+      systemMessage: categorySystem(ch.category?.(), hint, ch.key),
     });
   }
   sessions.set(id, s);
@@ -3042,7 +3099,7 @@ if (TG_ON) bot.api.setMyCommands([
 try {
   webApi = initWeb({
     log, profileOf, profDir, isFull, loadProfiles, handle, sendMenu, stopCommand, resetSession, fullModeCommand, watchdogCommand,
-    modelCommand: sgModelCommand, dropSession, setHasPush: (f) => { webHasPush = f; }, categories: CATEGORIES, hasMail: (key) => !!mailAccount(key), categoryOk, reloadSession, modelFor, effortFor, applyEffort, getInstructions, setInstructions, DEFAULT_INSTRUCTIONS, getModels, getQuota: async () => (await client.rpc.account.getQuota({})).quotaSnapshots, applyModel, cmdNote, loadSettings, enqueue, isMenuWord, MAX_UPLOAD, env,
+    modelCommand: sgModelCommand, dropSession, setHasPush: (f) => { webHasPush = f; }, categories: CATEGORIES, categoriesFor, categoryOp, hasMail: (key) => !!mailAccount(key), categoryOk, reloadSession, modelFor, effortFor, applyEffort, getInstructions, setInstructions, DEFAULT_INSTRUCTIONS, getModels, getQuota: async () => (await client.rpc.account.getQuota({})).quotaSnapshots, applyModel, cmdNote, loadSettings, enqueue, isMenuWord, MAX_UPLOAD, env,
   });
 } catch (e) { log("Web-Kanal:", e?.message ?? e); }
 if (SIGNAL_ALLOWED.length) sgListen();

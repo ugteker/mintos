@@ -278,13 +278,50 @@ async function newConvSheet() {
   const cats = await loadCats().catch(() => null);
   if (!cats) return openConv(null);
   openSheet((sh) => {
-    sh.append(el("h3", "", "Worum geht es?"), el("p", "sheet-note", "Die Kategorie stellt Stil und Arbeitsweise der KI für dieses Gespräch ein. Du kannst sie später ändern."));
+    sh.append(el("h3", "", "Worum geht es?"), el("p", "sheet-note", "Die Kategorie stellt Stil und Arbeitsweise der KI für dieses Gespräch ein und lässt sich danach nicht mehr ändern. Mit ✎ passt du den Kontext-Prompt an."));
     for (const c of cats) {
-      const b = el("button", "cat-opt", `<span class="cat-ico">${c.icon}</span><span><b>${esc(c.label)}</b><small>${esc(c.desc)}</small></span>`);
+      const row = el("div", "cat-row");
+      const b = el("button", "cat-opt", `<span class="cat-ico">${esc(c.icon)}</span><span><b>${esc(c.label)}${c.edited ? " ·  angepasst" : ""}</b><small>${esc(c.desc)}</small></span>`);
       b.type = "button";
       b.onclick = () => { closeSheet(); openConv(null, c.id); };
-      sh.append(b);
+      const ed = el("button", "cat-edit", "✎"); ed.type = "button"; ed.setAttribute("aria-label", "Kategorie bearbeiten");
+      ed.onclick = () => catEditSheet(c);
+      row.append(b, ed);
+      sh.append(row);
     }
+    const add = el("button", "cat-opt", `<span class="cat-ico">＋</span><span><b>Eigene Kategorie</b><small>Name und Kontext-Prompt selbst festlegen</small></span>`);
+    add.type = "button"; add.onclick = () => catEditSheet(null);
+    sh.append(add);
+  });
+}
+function catEditSheet(c) {
+  const isNew = !c, builtin = c && !c.custom;
+  openSheet((sh) => {
+    sh.append(el("h3", "", isNew ? "Neue Kategorie" : builtin ? `${c.icon} ${c.label} bearbeiten` : "Kategorie bearbeiten"));
+    sh.append(el("p", "wz-lead", "Der Kontext-Prompt wird dem Gespräch als Schwerpunkt mitgegeben. Er ändert nie Rechte, Freigaben oder Sicherheitsregeln. Keine Passwörter eintragen."));
+    let icon, label, desc;
+    if (!builtin) {
+      const f = (ph, v, max) => { const i = el("input", "instr-in"); i.placeholder = ph; i.value = v ?? ""; i.maxLength = max; return i; };
+      icon = f("Symbol, z. B. 📐", c?.icon, 4); label = f("Name", c?.label, 40); desc = f("Kurzbeschreibung (optional)", c?.desc, 80);
+      sh.append(icon, label, desc);
+    }
+    const ta = el("textarea", "instr-ta"); ta.value = c?.hint ?? ""; ta.rows = 10; ta.maxLength = 1500; ta.spellcheck = false;
+    ta.placeholder = "Kontext-Prompt, z. B. „Schwerpunkt dieses Gesprächs: Mathematik. Erkläre Schritt für Schritt …“";
+    const cnt = el("small", "instr-cnt"); const upd = () => { cnt.textContent = `${ta.value.length} / 1500`; }; ta.oninput = upd; upd();
+    sh.append(ta, cnt);
+    const row = el("div", "chips");
+    const run = async (body, msg) => {
+      const r = await post("/api/categories", body).catch(() => null);
+      if (!r?.ok) return toast((await r?.json().catch(() => ({})))?.error || "Speichern fehlgeschlagen");
+      S.cats = null; await loadCats().catch(() => {}); renderDrawer(); toast(msg); newConvSheet();
+    };
+    const save = el("button", "chip primary", "Speichern"); save.type = "button";
+    save.onclick = () => run({ op: "save", id: c?.id, icon: icon?.value, label: label?.value, desc: desc?.value, hint: ta.value }, "Gespeichert");
+    row.append(save);
+    if (builtin && c.edited) { const rs = el("button", "chip", "Voreinstellung"); rs.type = "button"; rs.onclick = () => run({ op: "reset", id: c.id }, "Voreinstellung wiederhergestellt"); row.append(rs); }
+    if (c?.custom) { const del = el("button", "chip", "Löschen"); del.type = "button"; del.onclick = () => { if (confirm("Kategorie löschen? Bestehende Gespräche wechseln zu „Allgemein“.")) run({ op: "delete", id: c.id }, "Gelöscht"); }; row.append(del); }
+    const back = el("button", "chip", "Zurück"); back.type = "button"; back.onclick = () => newConvSheet(); row.append(back);
+    sh.append(row);
   });
 }
 async function openConv(id, cat) {

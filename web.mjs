@@ -108,7 +108,7 @@ const isPrivateIp = (ip) => {
 
 export function initWeb(ctx) {
   const { log, profileOf, profDir, isFull, loadProfiles, handle, sendMenu, stopCommand, resetSession, fullModeCommand, watchdogCommand,
-    modelCommand, dropSession, categories, hasMail, setHasPush, categoryOk, reloadSession, getModels, getQuota, applyModel, modelFor, effortFor, applyEffort, getInstructions, setInstructions, DEFAULT_INSTRUCTIONS, cmdNote, loadSettings, enqueue, isMenuWord, MAX_UPLOAD, env } = ctx;
+    modelCommand, dropSession, categories, categoriesFor, categoryOp, hasMail, setHasPush, categoryOk, reloadSession, getModels, getQuota, applyModel, modelFor, effortFor, applyEffort, getInstructions, setInstructions, DEFAULT_INSTRUCTIONS, cmdNote, loadSettings, enqueue, isMenuWord, MAX_UPLOAD, env } = ctx;
   const PORT = Number(env.WEB_PORT || 8443);
   const CA_PORT = Number(env.WEB_CA_PORT || 8089);
   const PUBLIC_HOST = env.WEB_HOST || "192.168.1.68";
@@ -164,7 +164,7 @@ export function initWeb(ctx) {
   const emitConvs = (h) => emit(h, "convs", { convs: convList(h) });
 
   function newConv(h, id, title, created = Date.now(), cat = "allgemein") {
-    const c = { id, title, cat: categoryOk(cat) ? cat : "allgemein", created, updated: created, msgs: [], busy: false, status: null, live: "", liveId: null, liveTimer: null, saveTimer: null, pend: new Map() };
+    const c = { id, title, cat: categoryOk(cat, h.key) ? cat : "allgemein", created, updated: created, msgs: [], busy: false, status: null, live: "", liveId: null, liveTimer: null, saveTimer: null, pend: new Map() };
     c.msgs = readJson(histFile(h, id), []);
     if (c.msgs.length) c.updated = Math.max(c.updated, c.msgs[c.msgs.length - 1].ts ?? 0);
     c.ch = makeChannel(h, c);
@@ -567,11 +567,18 @@ export function initWeb(ctx) {
       if (!c) return send(res, 404, { error: "Gespräch nicht gefunden" });
       return send(res, 200, { cid: c.id, title: c.title, messages: c.msgs.slice(-HIST_MAX), busy: c.busy, status: c.status, img: !!c.img, live: c.live });
     }
-    if (p === "/api/categories") return send(res, 200, { categories: categories.map(({ id, icon, label, desc }) => ({ id, icon, label, desc })) });
+    if (p === "/api/categories" && req.method === "GET") return send(res, 200, { categories: categoriesFor(h.key).map(({ id, icon, label, desc, hint, def, custom, edited }) => ({ id, icon, label, desc, hint, def, custom: !!custom, edited: !!edited })) });
+    if (p === "/api/categories" && req.method === "POST") {
+      const b = await readJsonBody(req);
+      const r = await categoryOp(h.key, b);
+      if (r.error) return send(res, 400, { error: r.error });
+      if (b.op === "delete") { for (const c of h.convs.values()) if (c.cat === b.id) c.cat = "allgemein"; saveIndex(h); emitConvs(h); }
+      return send(res, 200, r);
+    }
     if (p === "/api/conv/category" && req.method === "POST") {
       const b = await readJsonBody(req);
       const c = convOf(b.id);
-      if (!c || c.id === SYS || !categoryOk(b.cat)) return send(res, 400, { error: "ungültig" });
+      if (!c || c.id === SYS || !categoryOk(b.cat, h.key)) return send(res, 400, { error: "ungültig" });
       if (c.busy) return send(res, 409, { error: "Das Gespräch arbeitet gerade, bitte später ändern" });
       c.cat = b.cat;
       await reloadSession(c.ch.sessionId);
