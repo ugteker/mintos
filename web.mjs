@@ -375,7 +375,7 @@ export function initWeb(ctx) {
       ? "Ich habe dir ein Foto geschickt. Beschreibe kurz, was darauf zu sehen ist."
       : "Ich habe dir eine Datei geschickt. Fasse sie kurz zusammen.";
     const prompt = files.length ? `${text || fallback} (Datei: ${files.map((f) => f.path).join(", ")})` : text;
-    const FACT = "[Faktencheck aktiv: Prüfe alle überprüfbaren Aussagen dieser Antwort vorher mit fetch_web (mindestens zwei Quellen, wenn möglich), nenne die Quellen mit Link und kennzeichne Nichtgeprüftes oder Widersprüche ausdrücklich. Rate nicht.] ";
+    const FACT = "[Faktencheck aktiv: Prüfe alle überprüfbaren Aussagen dieser Antwort vorher mit fetch_web (mindestens zwei Quellen, wenn möglich), beende die Antwort IMMER mit einem Abschnitt „Quellen:“ mit allen verwendeten Quellen als Markdown-Links [Titel](URL) (jede Quelle in einer eigenen Zeile). Gibt es keine Quelle, schreibe „Quellen: keine gefunden (nicht geprüft)“. Kennzeichne Nichtgeprüftes oder Widersprüche ausdrücklich. Rate nicht.] ";
     return handle(ch, fact && !text.startsWith("/") ? FACT + prompt : prompt, files.map((f) => f.path));
   }
 
