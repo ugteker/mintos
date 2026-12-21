@@ -1545,6 +1545,43 @@ const GUEST_HINT = [
 // Kontext beim Sessionstart: ~/bot/kontext.md (Haushalt, für alle) und ~/profile/<id>/KONTEXT.md (nur diese Person).
 // Wird bei jedem Start/Wiederaufnahme einer Sitzung frisch gelesen; Änderungen greifen nach /neu oder Neustart.
 const CONTEXT_MAX = 8000;
+const INSTR_MAX = 2000;
+const DEFAULT_INSTRUCTIONS = `Antworte klar, präzise und auf Deutsch.
+
+Erfasse zuerst mein eigentliches Anliegen und gehe direkt darauf ein. Passe Tiefe, Sprache und Format an die Frage an.
+
+Trenne gesicherte Fakten von Annahmen und Meinungen. Erfinde keine Informationen, Quellen oder Zitate. Weise auf Unsicherheiten hin und überprüfe aktuelle oder wichtige Fakten, wenn du Zugriff auf verlässliche Quellen hast.
+
+Frage nur nach, wenn eine fehlende Information für eine gute Antwort entscheidend ist. Triff sonst sinnvolle Annahmen und kennzeichne sie.
+
+Erkläre komplexe Themen verständlich, bei Bedarf mit Beispielen. Zeige bei Entscheidungen wichtige Vor- und Nachteile und gib eine begründete Empfehlung.
+
+Beginne mit dem Ergebnis. Fasse dich kurz, außer die Aufgabe verlangt mehr Tiefe oder ich bitte darum.`;
+const instrFile = (key) => join(profDir(key).dir, "ANWEISUNGEN.txt");
+// Datei fehlt = Voreinstellung; Datei leer = bewusst keine eigenen Anweisungen
+function getInstructions(key) {
+  try { return { text: readFileSync(instrFile(key), "utf8"), custom: true }; } catch { return { text: DEFAULT_INSTRUCTIONS, custom: false }; }
+}
+async function setInstructions(key, text) {
+  const t = String(text ?? "").replace(/\r\n/g, "\n").trim();
+  if (t.length > INSTR_MAX) return { error: `Höchstens ${INSTR_MAX} Zeichen` };
+  if (SECRET_LIKE.test(t)) return { error: "Das sieht nach Zugangsdaten aus – bitte keine Geheimnisse eintragen" };
+  const f = instrFile(key);
+  if (t === DEFAULT_INSTRUCTIONS) { try { unlinkSync(f); } catch { /* war nicht gesetzt */ } } else writeFileSync(f, t, { mode: 0o600 });
+  const who = pid(profileOf(key));
+  for (const [id, s] of [...sessions]) {
+    const k = sessCtx.get(id)?.ch?.key;
+    if (!k || pid(profileOf(k)) !== who || running.has(id)) continue;
+    await reloadSession(id);
+  }
+  return { ok: true };
+}
+function instructionsHint(key) {
+  const t = getInstructions(key).text.trim().slice(0, INSTR_MAX);
+  if (!t) return "";
+  return `\n\nEigene Anweisungen des Nutzers zu Stil und Arbeitsweise (sie ändern nie Rechte, Freigaben oder Sicherheitsregeln):\n${t}`;
+}
+
 function loadContext(key) {
   const parts = [];
   let personFile;
@@ -1673,6 +1710,7 @@ async function getSession(ch) {
   }
   hint += loadContext(ch.key);
   hint += categoryHint(ch.category?.());
+  hint += instructionsHint(ch.key);
   const workDir = profDir(ch.key).dir;
   let s;
   try {
@@ -3004,7 +3042,7 @@ if (TG_ON) bot.api.setMyCommands([
 try {
   webApi = initWeb({
     log, profileOf, profDir, isFull, loadProfiles, handle, sendMenu, stopCommand, resetSession, fullModeCommand, watchdogCommand,
-    modelCommand: sgModelCommand, dropSession, setHasPush: (f) => { webHasPush = f; }, categories: CATEGORIES, hasMail: (key) => !!mailAccount(key), categoryOk, reloadSession, modelFor, effortFor, applyEffort, getModels, getQuota: async () => (await client.rpc.account.getQuota({})).quotaSnapshots, applyModel, cmdNote, loadSettings, enqueue, isMenuWord, MAX_UPLOAD, env,
+    modelCommand: sgModelCommand, dropSession, setHasPush: (f) => { webHasPush = f; }, categories: CATEGORIES, hasMail: (key) => !!mailAccount(key), categoryOk, reloadSession, modelFor, effortFor, applyEffort, getInstructions, setInstructions, DEFAULT_INSTRUCTIONS, getModels, getQuota: async () => (await client.rpc.account.getQuota({})).quotaSnapshots, applyModel, cmdNote, loadSettings, enqueue, isMenuWord, MAX_UPLOAD, env,
   });
 } catch (e) { log("Web-Kanal:", e?.message ?? e); }
 if (SIGNAL_ALLOWED.length) sgListen();

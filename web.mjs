@@ -108,7 +108,7 @@ const isPrivateIp = (ip) => {
 
 export function initWeb(ctx) {
   const { log, profileOf, profDir, isFull, loadProfiles, handle, sendMenu, stopCommand, resetSession, fullModeCommand, watchdogCommand,
-    modelCommand, dropSession, categories, hasMail, setHasPush, categoryOk, reloadSession, getModels, getQuota, applyModel, modelFor, effortFor, applyEffort, cmdNote, loadSettings, enqueue, isMenuWord, MAX_UPLOAD, env } = ctx;
+    modelCommand, dropSession, categories, hasMail, setHasPush, categoryOk, reloadSession, getModels, getQuota, applyModel, modelFor, effortFor, applyEffort, getInstructions, setInstructions, DEFAULT_INSTRUCTIONS, cmdNote, loadSettings, enqueue, isMenuWord, MAX_UPLOAD, env } = ctx;
   const PORT = Number(env.WEB_PORT || 8443);
   const CA_PORT = Number(env.WEB_CA_PORT || 8089);
   const PUBLIC_HOST = env.WEB_HOST || "192.168.1.68";
@@ -669,6 +669,17 @@ export function initWeb(ctx) {
 
     if (p === "/api/models") {
       try { return send(res, 200, { current: modelFor(h.key), models: await getModels() }); } catch { return send(res, 502, { error: "Modellliste nicht verfügbar" }); }
+    }
+    if (p === "/api/instructions") {
+      if (req.method === "POST") {
+        const b = await readJsonBody(req);
+        const r = await setInstructions(h.key, b.reset ? DEFAULT_INSTRUCTIONS : b.text);
+        if (r.error) return send(res, 400, { error: r.error });
+        cmdNote(h.key, "Eigene Anweisungen geändert");
+        return send(res, 200, { ok: true });
+      }
+      const i = getInstructions(h.key);
+      return send(res, 200, { text: i.text, custom: i.custom, isDefault: i.text === DEFAULT_INSTRUCTIONS, max: 2000 });
     }
     if (p === "/api/effort") {
       if (req.method === "POST") {

@@ -395,3 +395,5 @@ html, body { position: fixed; inset: 0; width: 100%; overflow: hidden; overscrol
   #btn-effort[data-s]:not([data-s=""])::after { content: attr(data-s); position: absolute; right: -2px; bottom: -2px; font-size: 10px; font-weight: 700; background: var(--accent); color: var(--accent-fg, #fff); border-radius: 8px; padding: 0 4px; line-height: 14px; }
   #btn-effort[data-set="1"] #effort-lbl { display: none; }
 }
+.instr-ta { width: 100%; box-sizing: border-box; background: transparent; color: inherit; border: 1px solid rgba(128,128,128,.35); border-radius: 12px; padding: 10px; font: inherit; font-size: 15px; line-height: 1.4; resize: vertical; }
+.instr-cnt { display: block; opacity: .6; margin: 4px 0 8px; text-align: right; }

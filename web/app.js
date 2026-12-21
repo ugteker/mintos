@@ -589,6 +589,7 @@ function settingsSheet() {
       toggle("⏳", "Statusanzeige ausführlich", "Zeigt, woran die KI gerade arbeitet", "status", "1"),
       el("hr"),
       item("🧠", "KI-Modell", S.me?.modelName || null, () => modelSheet()),
+      ...(S.me?.full ? [item("✍️", "Eigene Anweisungen", "Stil und Arbeitsweise der KI", () => instrSheet())] : []),
       el("hr"),
     );
     sh.append(el("div", "sec", "Benachrichtigungen"));
@@ -706,6 +707,32 @@ S.fact = localStorage.getItem("mw-fact") !== "0";
 const paintFact = () => { const b = $("#btn-fact"); b.classList.toggle("on", S.fact); b.setAttribute("aria-pressed", S.fact); };
 $("#btn-fact").onclick = () => { S.fact = !S.fact; localStorage.setItem("mw-fact", S.fact ? "1" : "0"); paintFact(); toast(S.fact ? "Faktencheck an: Antworten werden im Web geprüft" : "Faktencheck aus"); };
 paintFact();
+async function instrSheet() {
+  const r = await api("/api/instructions").catch(() => null);
+  if (!r?.ok) return toast("Anweisungen nicht verfügbar");
+  const d = await r.json();
+  openSheet((sh) => {
+    sh.append(el("h3", "", "Eigene Anweisungen"));
+    sh.append(el("p", "wz-lead", "Gilt für alle deine Gespräche und bestimmt Stil und Arbeitsweise der KI. Rechte, Freigaben und Sicherheitsregeln ändert das nie. Keine Passwörter eintragen."));
+    const ta = el("textarea", "instr-ta"); ta.value = d.text; ta.rows = 14; ta.maxLength = d.max; ta.spellcheck = false;
+    const cnt = el("small", "instr-cnt"); const upd = () => { cnt.textContent = `${ta.value.length} / ${d.max}`; }; ta.oninput = upd; upd();
+    const row = el("div", "chips");
+    const save = el("button", "chip primary", "Speichern"); save.type = "button";
+    save.onclick = async () => {
+      save.disabled = true;
+      const rr = await post("/api/instructions", { text: ta.value }).catch(() => null);
+      save.disabled = false;
+      if (rr?.ok) { closeSheet(); toast("Gespeichert – gilt ab der nächsten Antwort"); } else toast((await rr?.json().catch(() => ({})))?.error || "Speichern fehlgeschlagen");
+    };
+    const reset = el("button", "chip", "Voreinstellung"); reset.type = "button";
+    reset.onclick = async () => {
+      const rr = await post("/api/instructions", { reset: true }).catch(() => null);
+      if (rr?.ok) { closeSheet(); toast("Voreinstellung wiederhergestellt"); } else toast("Zurücksetzen fehlgeschlagen");
+    };
+    row.append(save, reset);
+    sh.append(ta, cnt, row);
+  });
+}
 const EFF_S = { "": "", low: "N", medium: "M", high: "H", xhigh: "H+" };
 const EFF = { "": "Automatisch", low: "Niedrig", medium: "Mittel", high: "Hoch", xhigh: "Sehr hoch" };
 const EFF_SUB = { "": "Das Modell entscheidet selbst", low: "Schnell, für einfache Fragen", medium: "Ausgewogen", high: "Gründlicher, langsamer", xhigh: "Maximal gründlich, am langsamsten" };
