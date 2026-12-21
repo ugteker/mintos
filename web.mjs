@@ -375,7 +375,7 @@ export function initWeb(ctx) {
       ? "Ich habe dir ein Foto geschickt. Beschreibe kurz, was darauf zu sehen ist."
       : "Ich habe dir eine Datei geschickt. Fasse sie kurz zusammen.";
     const prompt = files.length ? `${text || fallback} (Datei: ${files.map((f) => f.path).join(", ")})` : text;
-    const FACT = "[Faktencheck aktiv: Prüfe alle überprüfbaren Aussagen dieser Antwort vorher mit fetch_web (mindestens zwei Quellen, wenn möglich), beende die Antwort IMMER mit einem Abschnitt „Quellen:“ mit allen verwendeten Quellen als Markdown-Links [Titel](URL) (jede Quelle in einer eigenen Zeile). Gibt es keine Quelle, schreibe „Quellen: keine gefunden (nicht geprüft)“. Kennzeichne Nichtgeprüftes oder Widersprüche ausdrücklich. Rate nicht.] ";
+    const FACT = "[Faktencheck aktiv, gilt nur bei Faktenfragen: Enthält die Anfrage überprüfbare Tatsachen (Zahlen, Daten, Personen, Aktuelles, Gesetze, Versionen, Zitate), prüfe sie vorher mit fetch_web (wenn möglich mindestens zwei Quellen) und beende die Antwort mit einem Abschnitt „Quellen:“ aus Markdown-Links [Titel](URL), jede Quelle in einer eigenen Zeile; Nichtgeprüftes oder Widersprüche kennzeichnest du ausdrücklich, rate nicht. Bei Smalltalk, Code, Dateiarbeit, Mails, Erinnerungen, Haus-/Serverwerten, Kreativem oder Meinungsfragen überspringe den Faktencheck komplett: kein fetch_web deswegen und kein Quellen-Abschnitt.] ";
     return handle(ch, fact && !text.startsWith("/") ? FACT + prompt : prompt, files.map((f) => f.path));
   }
 
