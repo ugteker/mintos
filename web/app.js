@@ -706,11 +706,12 @@ S.fact = localStorage.getItem("mw-fact") === "1";
 const paintFact = () => { const b = $("#btn-fact"); b.classList.toggle("on", S.fact); b.setAttribute("aria-pressed", S.fact); };
 $("#btn-fact").onclick = () => { S.fact = !S.fact; localStorage.setItem("mw-fact", S.fact ? "1" : "0"); paintFact(); toast(S.fact ? "Faktencheck an: Antworten werden im Web geprüft" : "Faktencheck aus"); };
 paintFact();
+const EFF_S = { "": "", low: "N", medium: "M", high: "H", xhigh: "H+" };
 const EFF = { "": "Standard", low: "Niedrig", medium: "Mittel", high: "Hoch", xhigh: "Sehr hoch" };
 const EFF_SUB = { "": "Das Modell entscheidet selbst", low: "Schnell, für einfache Fragen", medium: "Ausgewogen", high: "Gründlicher, langsamer", xhigh: "Maximal gründlich, am langsamsten" };
 async function loadEffort() {
   try { S.effort = (await (await api("/api/effort")).json()).effort ?? ""; } catch { S.effort = S.effort ?? ""; }
-  $("#effort-lbl").textContent = EFF[S.effort] ?? "Standard"; $("#btn-effort").dataset.set = S.effort ? "1" : "";
+  $("#effort-lbl").textContent = EFF[S.effort] ?? "Standard"; $("#btn-effort").dataset.s = EFF_S[S.effort] ?? "";
 }
 $("#btn-effort").onclick = () => openSheet((sh) => {
   sh.append(el("h3", "", "Denkaufwand"));
@@ -720,7 +721,7 @@ $("#btn-effort").onclick = () => openSheet((sh) => {
     const r = await post("/api/effort", { effort: k }).catch(() => null);
     if (!r?.ok) return toast("Wechsel fehlgeschlagen");
     const j = await r.json().catch(() => ({}));
-    S.effort = k; $("#effort-lbl").textContent = EFF[k]; $("#btn-effort").dataset.set = k ? "1" : "";
+    S.effort = k; $("#effort-lbl").textContent = EFF[k]; $("#btn-effort").dataset.s = EFF_S[k];
     toast(j.auto && k ? "Gespeichert – wirkt nur bei fest gewähltem Modell (nicht Auto)" : j.applied === false ? "Gespeichert – wirkt bei einigen Modellen nicht" : "Denkaufwand: " + EFF[k]);
   }, (S.effort ?? "") === k));
 });
