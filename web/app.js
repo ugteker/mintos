@@ -945,8 +945,10 @@ async function start() {
     if (!r.ok) return showLogin((await r.json().catch(() => ({}))).error || "Kopplung fehlgeschlagen");
   }
   const r = await fetch("/api/me", { credentials: "same-origin" });
-  if (!r.ok) return showLogin();
+  if (r.status === 401) return showLogin();
+  if (!r.ok) throw new Error("Server " + r.status);
   S.me = await r.json();
+  $("#reconnect")?.remove();
   $("#login").hidden = true; $("#app").hidden = false;
   $("#greeting").textContent = greeting();
   const hd = location.hash.match(/c=((?:dm|g)-[a-f0-9]+)/);
@@ -988,7 +990,17 @@ function installHint() {
 }
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch((e) => console.warn("SW:", e));
 window.addEventListener("resize", () => { if (S.stick) toBottom(true); });
-const boot = () => start().catch(() => showLogin("Keine Verbindung zum Server."));
+let bootTries = 0;
+// Netzwerkfehler und Serverfehler (z. B. beim Neustart des Bots) sind kein Grund zum Neu-Koppeln: Anmeldung bleibt gültig, es wird erneut versucht
+const boot = () => start().then(() => { bootTries = 0; }).catch(() => {
+  if (!$("#reconnect")) {
+    const o = el("div", "", "Verbindung wird hergestellt …");
+    o.id = "reconnect";
+    o.style.cssText = "position:fixed;inset:0;z-index:99;display:flex;align-items:center;justify-content:center;background:var(--bg,#1b1b1b);color:inherit;font:inherit;text-align:center;padding:24px";
+    document.body.append(o);
+  }
+  setTimeout(boot, Math.min(10000, 2000 + 1000 * bootTries++));
+});
 window.addEventListener("hashchange", () => { if (/pair=/.test(location.hash)) boot(); });
 boot();
 for (const ev of ["gesturestart", "gesturechange"]) document.addEventListener(ev, (e) => e.preventDefault());
