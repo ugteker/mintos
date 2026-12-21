@@ -707,11 +707,11 @@ const paintFact = () => { const b = $("#btn-fact"); b.classList.toggle("on", S.f
 $("#btn-fact").onclick = () => { S.fact = !S.fact; localStorage.setItem("mw-fact", S.fact ? "1" : "0"); paintFact(); toast(S.fact ? "Faktencheck an: Antworten werden im Web geprüft" : "Faktencheck aus"); };
 paintFact();
 const EFF_S = { "": "", low: "N", medium: "M", high: "H", xhigh: "H+" };
-const EFF = { "": "Standard", low: "Niedrig", medium: "Mittel", high: "Hoch", xhigh: "Sehr hoch" };
+const EFF = { "": "Automatisch", low: "Niedrig", medium: "Mittel", high: "Hoch", xhigh: "Sehr hoch" };
 const EFF_SUB = { "": "Das Modell entscheidet selbst", low: "Schnell, für einfache Fragen", medium: "Ausgewogen", high: "Gründlicher, langsamer", xhigh: "Maximal gründlich, am langsamsten" };
 async function loadEffort() {
   try { S.effort = (await (await api("/api/effort")).json()).effort ?? ""; } catch { S.effort = S.effort ?? ""; }
-  $("#effort-lbl").textContent = EFF[S.effort] ?? "Standard"; $("#btn-effort").dataset.s = EFF_S[S.effort] ?? "";
+  $("#effort-lbl").textContent = EFF[S.effort] ?? "Automatisch"; $("#btn-effort").dataset.s = EFF_S[S.effort] ?? "";
 }
 $("#btn-effort").onclick = () => openSheet((sh) => {
   sh.append(el("h3", "", "Denkaufwand"));
